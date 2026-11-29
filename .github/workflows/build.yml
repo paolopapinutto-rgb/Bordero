@@ -1,0 +1,36 @@
+name: Build Mac ARM64 & Windows x64
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: macos-14
+            platform: macOS-ARM64
+            artifact_path: build/BeatGridApp_artefacts/Release/BeatGrid Pro.app
+          - os: windows-latest
+            platform: Windows-x64
+            artifact_path: build/BeatGridApp_artefacts/Release/BeatGrid Pro.exe
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeatGrid-Pro-${{ matrix.platform }}
+          path: ${{ matrix.artifact_path }}
