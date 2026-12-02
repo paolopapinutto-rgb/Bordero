@@ -1,0 +1,223 @@
+"""Autori dei brani da MusicBrainz (https://musicbrainz.org), gratis e senza chiave.
+
+Regole di MusicBrainz: al massimo una richiesta al secondo e un User-Agent che dica
+chi siamo. Ogni risposta viene ricordata su disco: rifare la lista non richiede di
+nuovo internet.
+
+Per ogni brano:
+1. ricerca della registrazione (titolo + artista, o l'ID MusicBrainz dei tag);
+2. scelta della più somigliante (titolo, artista, durata) → affidabilità 0–1;
+3. dettaglio della registrazione con le opere collegate e i loro autori
+   (compositore, autore del testo, autore).
+"""
+import json
+import os
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from . import __version__
+from .text import clean_title, main_artist, similarity
+
+API = "https://musicbrainz.org/ws/2/"
+USER_AGENT = f"Bordero/{__version__} ( https://github.com/paolopapinutto-rgb/BeatGridApp )"
+MIN_INTERVAL = 1.1          # secondi tra due richieste (MusicBrainz: max 1 al secondo)
+
+COMPOSER_TYPES = {"composer", "writer"}        # «writer» = autore di musica e testo
+LYRICIST_TYPES = {"lyricist", "librettist"}
+
+
+class NetworkError(Exception):
+    pass
+
+
+class Client:
+    """Richieste a MusicBrainz con limite di velocità, tentativi e memoria su disco."""
+
+    def __init__(self, cache_path=None, fetch=None, interval=MIN_INTERVAL):
+        self.cache_path = cache_path
+        self.cache = {}
+        self._fetch = fetch or self._http
+        self.interval = interval
+        self._lock = threading.Lock()
+        self._last = 0.0
+        self._dirty = 0
+        if cache_path and os.path.exists(cache_path):
+            try:
+                with open(cache_path, encoding="utf-8") as f:
+                    self.cache = json.load(f)
+            except (OSError, ValueError):
+                self.cache = {}
+
+    def save(self):
+        if not self.cache_path or not self._dirty:
+            return
+        try:
+            os.makedirs(os.path.dirname(self.cache_path), exist_ok=True)
+            tmp = self.cache_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.cache, f)
+            os.replace(tmp, self.cache_path)
+            self._dirty = 0
+        except OSError:
+            pass
+
+    @staticmethod
+    def _http(url):
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT,
+                                                   "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def get(self, path, **params):
+        params["fmt"] = "json"
+        url = API + path + "?" + urllib.parse.urlencode(sorted(params.items()))
+        if url in self.cache:
+            return self.cache[url]
+        delay = 2.0
+        for attempt in range(5):
+            with self._lock:
+                wait = self._last + self.interval - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+                self._last = time.monotonic()
+            try:
+                data = self._fetch(url)
+                break
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    data = None
+                    break
+                if e.code in (429, 503) and attempt < 4:   # troppo veloci: si aspetta
+                    time.sleep(delay)
+                    delay *= 2
+                    continue
+                raise NetworkError(f"MusicBrainz ha risposto {e.code}") from e
+            except (urllib.error.URLError, TimeoutError, OSError) as e:
+                if attempt < 2:
+                    time.sleep(delay)
+                    continue
+                raise NetworkError("MusicBrainz non raggiungibile: controlla internet") from e
+        self.cache[url] = data
+        self._dirty += 1
+        if self._dirty >= 20:
+            self.save()
+        return data
+
+
+def _q(s):
+    """Testo per la ricerca Lucene, tra virgolette."""
+    s = (s or "").replace("\\", " ").replace('"', " ")
+    return '"' + s.strip() + '"'
+
+
+def _credit_name(rec):
+    return "".join(c.get("name", "") + c.get("joinphrase", "") for c in rec.get("artist-credit", []))
+
+
+def _parts(rec, title, artist):
+    """(somiglianza del titolo, somiglianza dell'artista) di una registrazione."""
+    t = max(similarity(title, rec.get("title", "")),
+            similarity(clean_title(title), clean_title(rec.get("title", ""))))
+    credit = _credit_name(rec)
+    if artist:
+        a = max(similarity(artist, credit), similarity(main_artist(artist), main_artist(credit)))
+    else:
+        a = 0.5
+    return t, a
+
+
+def score_candidate(rec, title, artist, duration):
+    """0–1: quanto la registrazione trovata somiglia al brano."""
+    t, a = _parts(rec, title, artist)
+    length = (rec.get("length") or 0) / 1000.0
+    if duration and length:
+        d = max(0.0, 1.0 - abs(duration - length) / 20.0)
+    else:
+        d = 0.5
+    return 0.45 * t + 0.35 * a + 0.20 * d
+
+
+def search(client, title, artist, duration=0.0, limit=10):
+    """Registrazioni candidate, dalla più somigliante: [(punteggio, registrazione)]."""
+    q = "recording:" + _q(clean_title(title))
+    if artist:
+        q += " AND artist:" + _q(main_artist(artist))
+    data = client.get("recording", query=q, limit=limit) or {}
+    recs = data.get("recordings", [])
+    if not recs and artist:                       # artista scritto diversamente
+        data = client.get("recording", query="recording:" + _q(clean_title(title)), limit=limit) or {}
+        recs = data.get("recordings", [])
+    out = [(score_candidate(r, title, artist, duration), r) for r in recs]
+    out.sort(key=lambda x: (-x[0], -(x[1].get("score") or 0)))
+    return out
+
+
+def credits(client, recording_id):
+    """Autori delle opere collegate a una registrazione."""
+    rec = client.get("recording/" + recording_id,
+                     inc="artist-credits+work-rels+work-level-rels+artist-rels") or {}
+    composers, lyricists, works, iswcs = [], [], [], []
+    for rel in rec.get("relations", []):
+        if rel.get("target-type") != "work" or rel.get("type") != "performance":
+            continue
+        work = rel.get("work") or {}
+        works.append({"id": work.get("id", ""), "title": work.get("title", "")})
+        iswcs += work.get("iswcs") or []
+        for wr in work.get("relations", []):
+            if wr.get("target-type") != "artist":
+                continue
+            name = (wr.get("artist") or {}).get("name", "")
+            typ = wr.get("type", "")
+            if typ in COMPOSER_TYPES:
+                composers.append(name)
+            if typ in LYRICIST_TYPES:
+                lyricists.append(name)
+    return {"title": rec.get("title", ""), "artist": _credit_name(rec),
+            "length": (rec.get("length") or 0) / 1000.0, "works": works,
+            "composers": composers, "lyricists": lyricists, "iswc": iswcs}
+
+
+def lookup(client, title, artist, duration=0.0, mb_recording=""):
+    """Autori di un brano. → dizionario con composers, lyricists, confidence (0–1),
+    mb_recording, work_title, iswc, note."""
+    res = {"composers": [], "lyricists": [], "confidence": 0.0, "mb_recording": "",
+           "work_title": "", "iswc": "", "note": ""}
+    if mb_recording:                       # brano già riconosciuto (es. con Picard)
+        c = credits(client, mb_recording)
+        if c["title"]:
+            res.update(composers=c["composers"], lyricists=c["lyricists"], confidence=1.0,
+                       mb_recording=mb_recording,
+                       work_title=c["works"][0]["title"] if c["works"] else "",
+                       iswc=", ".join(c["iswc"]))
+            if not c["composers"] and not c["lyricists"]:
+                res["note"] = "su MusicBrainz il brano non ha ancora gli autori"
+            return res
+    cands = search(client, title, artist, duration)
+    if not cands:
+        res["note"] = "non trovato su MusicBrainz"
+        return res
+    # gli autori sono dell'opera, non della singola versione: se la registrazione più
+    # simile (es. il radio edit) non ha l'opera collegata, vanno bene anche le altre
+    # versioni con lo stesso titolo e lo stesso artista, di qualunque durata
+    best = cands[0][0]
+    tried = 0
+    for sc, rec in cands:
+        t, a = _parts(rec, title, artist)
+        same_work = t >= 0.85 and (a >= 0.75 or not artist)
+        if tried >= 4 or not (sc >= best - 0.08 or same_work):
+            continue
+        tried += 1
+        c = credits(client, rec["id"])
+        if c["composers"] or c["lyricists"]:
+            conf = sc if sc >= best - 0.08 else 0.55 * t + 0.45 * a
+            res.update(composers=c["composers"], lyricists=c["lyricists"], confidence=round(conf, 3),
+                       mb_recording=rec["id"],
+                       work_title=c["works"][0]["title"] if c["works"] else "",
+                       iswc=", ".join(c["iswc"]))
+            return res
+    res.update(confidence=round(best, 3), mb_recording=cands[0][1]["id"],
+               note="trovato su MusicBrainz, ma senza autori")
+    return res

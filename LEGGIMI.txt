@@ -1,0 +1,18 @@
+BORDERÒ – autori dei brani per il programma musicale
+====================================================
+
+1. «Aggiungi cartella»: scegli la cartella con i brani (anche le sottocartelle).
+   L'app legge i tag (titolo, artista, compositori). Se mancano, usa il nome del
+   file («Artista - Titolo.mp3»).
+2. «Cerca autori»: per i brani senza autori cerca compositori e autori del testo
+   su MusicBrainz (gratis, serve internet). Va piano per regola di MusicBrainz:
+   circa 2 secondi a brano. I risultati restano ricordati.
+3. Controlla i colori:  verde = sicuro · giallo = da controllare · rosso = autori
+   mancanti. Seleziona un brano per correggerlo; «Controlla su SIAE» copia il
+   titolo e apre il sito SIAE per la ricerca delle opere.
+4. «Salva lista»: Excel, CSV, PDF o testo.
+
+I file audio non vengono mai modificati. Prima di consegnare il borderò
+verifica gli autori sul repertorio SIAE.
+
+Realizzato da AudioLab

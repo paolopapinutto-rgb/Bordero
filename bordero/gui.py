@@ -1,0 +1,462 @@
+"""Finestra di Borderò: cartelle → brani con autori → lista salvabile."""
+import os
+import queue
+import sys
+import threading
+import tkinter as tk
+import urllib.parse
+import webbrowser
+from tkinter import filedialog, messagebox, ttk
+
+from . import APP_NAME, __version__, export, musicbrainz
+from .store import Memory, Row, data_dir, row_from_tags
+from .tags import read_tags, scan
+from .text import fmt_duration, join_names, split_names
+
+SIAE_URL = "https://www.siae.it/"
+MB_URL = "https://musicbrainz.org/recording/"
+
+C = dict(bg="#1e2128", panel="#272b33", field="#2f343e", fg="#e6e6e6", dim="#9aa3b2",
+         accent="#ff8c42", sel="#3d6fd6", green="#3ddc97", yellow="#ffd166", red="#ff5c5c",
+         btn="#353b46", btn_hi="#434a57")
+FAMILY = "Segoe UI" if sys.platform.startswith("win") else ("Helvetica Neue" if sys.platform == "darwin"
+                                                           else "DejaVu Sans")
+F = (FAMILY, 10)
+F_BOLD = (FAMILY, 10, "bold")
+
+
+class App:
+    def __init__(self, root, memory=None, client=None):
+        self.root = root
+        root.title(f"{APP_NAME} {__version__} – Autori dei brani")
+        root.configure(bg=C["bg"])
+        root.minsize(820, 560)
+        self.memory = memory or Memory()
+        self.client = client or musicbrainz.Client(os.path.join(data_dir(), "musicbrainz_cache.json"))
+        self.rows = []
+        self.folders = list(self.memory.settings.get("cartelle", []))
+        self.ui_q = queue.Queue()
+        self.cancel = threading.Event()
+        self.busy = False
+        self._style()
+        self._build()
+        root.protocol("WM_DELETE_WINDOW", self.quit)
+        root.after(80, self._tick)
+        if self.folders:
+            root.after(200, lambda: self.load_folders(self.folders))
+
+    # ------------------------------------------------------------------ aspetto
+    def _style(self):
+        st = ttk.Style(self.root)
+        st.theme_use("clam")
+        st.configure(".", background=C["bg"], foreground=C["fg"], font=F, fieldbackground=C["field"])
+        st.configure("TFrame", background=C["bg"])
+        st.configure("Panel.TFrame", background=C["panel"])
+        st.configure("TLabel", background=C["bg"], foreground=C["fg"])
+        st.configure("Panel.TLabel", background=C["panel"])
+        st.configure("Dim.TLabel", background=C["bg"], foreground=C["dim"])
+        st.configure("PDim.TLabel", background=C["panel"], foreground=C["dim"])
+        st.configure("TButton", background=C["btn"], foreground=C["fg"], padding=(10, 5),
+                     borderwidth=1, width=-6)
+        st.map("TButton", background=[("active", C["btn_hi"]), ("disabled", C["panel"])],
+               foreground=[("disabled", C["dim"])])
+        st.configure("Accent.TButton", background=C["accent"], foreground="#1a1a1a", font=F_BOLD)
+        st.map("Accent.TButton", background=[("active", "#ffa565"), ("disabled", C["panel"])])
+        st.configure("TCheckbutton", background=C["bg"], foreground=C["fg"])
+        st.map("TCheckbutton", background=[("active", C["bg"])])
+        st.configure("TEntry", fieldbackground=C["field"], foreground=C["fg"], insertcolor=C["fg"])
+        st.configure("Treeview", background=C["field"], fieldbackground=C["field"], foreground=C["fg"],
+                     rowheight=24, borderwidth=0)
+        st.configure("Treeview.Heading", background=C["panel"], foreground=C["fg"], font=F_BOLD,
+                     relief="flat")
+        st.map("Treeview", background=[("selected", C["sel"])], foreground=[("selected", "#ffffff")])
+        st.configure("TProgressbar", background=C["accent"], troughcolor=C["panel"])
+
+    def _build(self):
+        r = self.root
+        tb = ttk.Frame(r, padding=(8, 8, 8, 4))
+        tb.pack(fill="x")
+        ttk.Button(tb, text="📁  Aggiungi cartella", style="Accent.TButton",
+                   command=self.add_folder).pack(side="left")
+        ttk.Button(tb, text="Svuota", command=self.clear).pack(side="left", padx=(6, 0))
+        ttk.Separator(tb, orient="vertical").pack(side="left", fill="y", padx=10)
+        self.btn_search = ttk.Button(tb, text="🔍  Cerca autori", command=self.search)
+        self.btn_search.pack(side="left")
+        self.btn_stop = ttk.Button(tb, text="■  Ferma", command=self.stop)
+        self.btn_stop.pack(side="left", padx=(6, 0))
+        self.btn_stop.state(["disabled"])
+        ttk.Button(tb, text="Controlla su SIAE", command=self.check_siae).pack(side="left", padx=(6, 0))
+        ttk.Separator(tb, orient="vertical").pack(side="left", fill="y", padx=10)
+        self.btn_save = ttk.Button(tb, text="💾  Salva lista", command=self.save_list)
+        self.btn_save.pack(side="left")
+        ttk.Button(tb, text="ⓘ  Info", command=self.show_about).pack(side="right")
+
+        opt = ttk.Frame(r, padding=(8, 0, 8, 4))
+        opt.pack(fill="x")
+        self.v_sub = tk.BooleanVar(value=self.memory.settings.get("sottocartelle", True))
+        self.v_all = tk.BooleanVar(value=self.memory.settings.get("cerca_tutti", False))
+        ttk.Checkbutton(opt, text="Anche le sottocartelle", variable=self.v_sub).pack(side="left")
+        ttk.Checkbutton(opt, text="Cerca anche i brani che hanno già gli autori nei tag",
+                        variable=self.v_all).pack(side="left", padx=(14, 0))
+        self.v_folders = tk.StringVar()
+        ttk.Label(r, textvariable=self.v_folders, style="Dim.TLabel", padding=(10, 0)).pack(fill="x")
+
+        mid = ttk.Frame(r, padding=(8, 4, 8, 4))
+        mid.pack(fill="both", expand=True)
+        cols = ("n", "title", "authors", "artist", "dur", "source")
+        self.tree = ttk.Treeview(mid, columns=cols, show="headings", selectmode="extended")
+        heads = [("n", "N.", 44, "e"), ("title", "Titolo", 260, "w"),
+                 ("authors", "Autori (compositori e testo)", 270, "w"),
+                 ("artist", "Artista", 190, "w"), ("dur", "Durata", 60, "e"),
+                 ("source", "Fonte", 110, "w")]
+        for c, t, w, a in heads:
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=w, anchor=a, stretch=c in ("title", "authors", "artist"))
+        for lev in ("verde", "giallo", "rosso"):
+            self.tree.tag_configure(lev, foreground=C[{"verde": "green", "giallo": "yellow",
+                                                      "rosso": "red"}[lev]])
+        self.tree.tag_configure("errore", foreground=C["dim"])
+        sb = ttk.Scrollbar(mid, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="left", fill="y")
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_select())
+        self.tree.bind("<Delete>", lambda e: self.remove_selected())
+        self.tree.bind("<Double-1>", lambda e: self.e_comp.focus_set())
+
+        ed = ttk.Frame(r, style="Panel.TFrame", padding=(10, 8))
+        ed.pack(fill="x", padx=8)
+        self.v_title, self.v_comp, self.v_lyr, self.v_artist = (tk.StringVar() for _ in range(4))
+        for i, (lab, var) in enumerate((("Titolo", self.v_title), ("Compositori", self.v_comp),
+                                        ("Autori del testo", self.v_lyr), ("Artista", self.v_artist))):
+            ttk.Label(ed, text=lab, style="Panel.TLabel").grid(row=i // 2, column=(i % 2) * 2,
+                                                               sticky="w", padx=(0, 6), pady=2)
+            e = ttk.Entry(ed, textvariable=var)
+            e.grid(row=i // 2, column=(i % 2) * 2 + 1, sticky="ew", padx=(0, 14), pady=2)
+            e.bind("<Return>", lambda ev: self.apply_edit())
+            if lab == "Compositori":
+                self.e_comp = e
+        ed.columnconfigure(1, weight=1)
+        ed.columnconfigure(3, weight=1)
+        bt = ttk.Frame(ed, style="Panel.TFrame")
+        bt.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(4, 0))
+        self.btn_apply = ttk.Button(bt, text="Applica", command=self.apply_edit)
+        self.btn_apply.pack(side="left")
+        self.btn_mb = ttk.Button(bt, text="Apri su MusicBrainz", command=self.open_mb)
+        self.btn_mb.pack(side="left", padx=(6, 0))
+        self.btn_research = ttk.Button(bt, text="Cerca di nuovo", command=self.research_selected)
+        self.btn_research.pack(side="left", padx=(6, 0))
+        self.v_detail = tk.StringVar(value="Seleziona un brano per vederne i dettagli o correggerlo.")
+        ttk.Label(bt, textvariable=self.v_detail, style="PDim.TLabel").pack(side="left", padx=(12, 0))
+
+        bot = ttk.Frame(r, padding=(8, 6, 8, 8))
+        bot.pack(fill="x")
+        self.v_status = tk.StringVar(value="Aggiungi una cartella con i brani per iniziare.")
+        ttk.Label(bot, textvariable=self.v_status).pack(side="left", fill="x", expand=True)
+        self.pb = ttk.Progressbar(bot, length=220, mode="determinate")
+        self.pb.pack(side="right")
+        ttk.Label(r, text="● verde: autori sicuri   ● giallo: da controllare   ● rosso: autori "
+                          "mancanti", style="Dim.TLabel", padding=(10, 0, 10, 6)).pack(fill="x")
+
+        r.bind_all("<Control-s>", lambda e: self.save_list())
+        r.bind_all("<Command-s>", lambda e: self.save_list())
+        self._update_folders()
+
+    # ------------------------------------------------------------------ cartelle
+    def _update_folders(self):
+        n = len(self.folders)
+        self.v_folders.set("Cartelle: " + ("nessuna" if not n else
+                                           "; ".join(self.folders[:3]) + (f" e altre {n - 3}" if n > 3 else "")))
+
+    def add_folder(self):
+        d = filedialog.askdirectory(title="Scegli la cartella con i brani")
+        if not d:
+            return
+        if d not in self.folders:
+            self.folders.append(d)
+        self._update_folders()
+        self.load_folders([d])
+
+    def clear(self):
+        if self.busy:
+            return
+        self.rows = []
+        self.folders = []
+        self.tree.delete(*self.tree.get_children())
+        self._update_folders()
+        self.v_status.set("Lista vuota.")
+
+    def load_folders(self, folders):
+        if self.busy:
+            return
+        sub = bool(self.v_sub.get())
+
+        def job():
+            files = scan([f for f in folders if os.path.exists(f)], recursive=sub)
+            known = {Memory.key(r.path) for r in self.rows}
+            files = [p for p in files if Memory.key(p) not in known]
+            self._post("progress", 0, len(files))
+            for i, p in enumerate(files):
+                if self.cancel.is_set():
+                    break
+                row = self.memory.get(p)
+                if row is None:
+                    row = row_from_tags(read_tags(p))
+                    self.memory.put(row)
+                self._post("add", row)
+                if i % 10 == 0:
+                    self._post("progress", i + 1, len(files))
+            self._post("progress", len(files), len(files))
+            return f"{len(files)} brani letti"
+        self._run(job, "Leggo i brani…")
+
+    # ------------------------------------------------------------------ ricerca
+    def _needs(self, row, force=False):
+        if force:
+            return True
+        if row.source == "a mano":
+            return False
+        if self.v_all.get():
+            return not row.searched
+        return not (row.composers or row.lyricists) and not row.searched
+
+    def search(self, rows=None, force=False):
+        if self.busy:
+            return
+        todo = [r for r in (rows or self.rows) if self._needs(r, force)]
+        if not todo:
+            self.v_status.set("Niente da cercare: i brani hanno già gli autori o sono già stati cercati.")
+            return
+
+        def job():
+            found = 0
+            self._post("progress", 0, len(todo))
+            for i, row in enumerate(todo):
+                if self.cancel.is_set():
+                    break
+                self._post("status", f"Cerco su MusicBrainz {i + 1}/{len(todo)}: {row.title}…")
+                try:
+                    res = musicbrainz.lookup(self.client, row.title, row.artist, row.duration,
+                                             row.mb_recording)
+                except musicbrainz.NetworkError as e:
+                    self._post("status", str(e))
+                    break
+                row.searched = True
+                row.note = res["note"]
+                row.mb_recording = res["mb_recording"] or row.mb_recording
+                row.work_title, row.iswc = res["work_title"], res["iswc"]
+                if res["composers"] or res["lyricists"]:
+                    if row.source != "tag" or force or self.v_all.get():
+                        row.composers, row.lyricists = res["composers"], res["lyricists"]
+                        row.source, row.confidence = "MusicBrainz", res["confidence"]
+                    found += 1
+                self.memory.put(row)
+                self._post("update", row)
+                self._post("progress", i + 1, len(todo))
+            self.client.save()
+            return f"Ricerca finita: autori trovati per {found} brani su {len(todo)}"
+        self._run(job, "Cerco gli autori…")
+
+    def research_selected(self):
+        rows = self._selected_rows()
+        if rows:
+            self.search(rows, force=True)
+
+    def stop(self):
+        self.cancel.set()
+        self.v_status.set("Mi fermo…")
+
+    # ------------------------------------------------------------------ lavoro in background
+    def _run(self, job, msg):
+        self.busy = True
+        self.cancel.clear()
+        self.v_status.set(msg)
+        for b in (self.btn_search, self.btn_save):
+            b.state(["disabled"])
+        self.btn_stop.state(["!disabled"])
+
+        def worker():
+            try:
+                res = job()
+            except Exception as e:  # noqa: BLE001
+                res = f"Errore: {e}"
+            self._post("done", res)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _post(self, *msg):
+        self.ui_q.put(msg)
+
+    def _tick(self):
+        try:
+            for _ in range(300):
+                msg = self.ui_q.get_nowait()
+                kind = msg[0]
+                if kind == "add":
+                    self.rows.append(msg[1])
+                    self._insert(msg[1])
+                elif kind == "update":
+                    self._refresh_row(msg[1])
+                elif kind == "status":
+                    self.v_status.set(msg[1])
+                elif kind == "progress":
+                    self.pb.configure(maximum=max(1, msg[2]), value=msg[1])
+                elif kind == "done":
+                    self.busy = False
+                    for b in (self.btn_search, self.btn_save):
+                        b.state(["!disabled"])
+                    self.btn_stop.state(["disabled"])
+                    self.memory.save()
+                    self.v_status.set(msg[1] + self._summary())
+        except queue.Empty:
+            pass
+        self.root.after(80, self._tick)
+
+    def _summary(self):
+        if not self.rows:
+            return ""
+        n = {"verde": 0, "giallo": 0, "rosso": 0}
+        for r in self.rows:
+            n[r.level] += 1
+        return f" · {len(self.rows)} brani: {n['verde']} verdi, {n['giallo']} gialli, {n['rosso']} rossi"
+
+    # ------------------------------------------------------------------ lista
+    def _values(self, i, r):
+        src = r.source + (f" {r.confidence:.0%}" if r.source == "MusicBrainz" else "")
+        return (i, r.title, r.authors or ("—" if r.searched else ""), r.artist,
+                fmt_duration(r.duration), src)
+
+    def _insert(self, r):
+        tag = "errore" if r.error and not r.title else r.level
+        self.tree.insert("", "end", iid=str(id(r)), values=self._values(len(self.rows), r), tags=(tag,))
+
+    def _refresh_row(self, r):
+        iid = str(id(r))
+        if self.tree.exists(iid):
+            i = self.rows.index(r) + 1
+            self.tree.item(iid, values=self._values(i, r), tags=(r.level,))
+        if self._selected_rows() == [r]:
+            self._on_select()
+
+    def _selected_rows(self):
+        ids = set(self.tree.selection())
+        return [r for r in self.rows if str(id(r)) in ids]
+
+    def remove_selected(self):
+        """Toglie i brani dalla lista (i file restano dove sono)."""
+        if self.busy:
+            return
+        sel = self._selected_rows()
+        for r in sel:
+            self.tree.delete(str(id(r)))
+            self.rows.remove(r)
+        for i, r in enumerate(self.rows, 1):
+            self.tree.set(str(id(r)), "n", i)
+
+    def _on_select(self):
+        sel = self._selected_rows()
+        if len(sel) != 1:
+            for v in (self.v_title, self.v_comp, self.v_lyr, self.v_artist):
+                v.set("")
+            self.v_detail.set(f"{len(sel)} brani selezionati" if sel else "")
+            return
+        r = sel[0]
+        self.v_title.set(r.title)
+        self.v_comp.set(join_names(r.composers))
+        self.v_lyr.set(join_names(r.lyricists))
+        self.v_artist.set(r.artist)
+        bits = [os.path.basename(r.path)]
+        if r.album:
+            bits.append(r.album)
+        if r.work_title and r.work_title.lower() != r.title.lower():
+            bits.append(f"opera: {r.work_title}")
+        if r.iswc:
+            bits.append(f"ISWC {r.iswc}")
+        if r.note:
+            bits.append(r.note)
+        if r.error:
+            bits.append(r.error)
+        self.v_detail.set(" · ".join(bits))
+
+    def apply_edit(self):
+        sel = self._selected_rows()
+        if len(sel) != 1:
+            return
+        r = sel[0]
+        r.title = self.v_title.get().strip()
+        r.artist = self.v_artist.get().strip()
+        comp, lyr = split_names(self.v_comp.get()), split_names(self.v_lyr.get())
+        if comp != r.composers or lyr != r.lyricists:
+            r.composers, r.lyricists = comp, lyr
+            r.source, r.confidence = ("a mano", 1.0) if (comp or lyr) else ("", 0.0)
+        self.memory.put(r)
+        self.memory.save()
+        self._refresh_row(r)
+        self.v_status.set("Correzione salvata (i file audio non vengono modificati)." + self._summary())
+
+    def open_mb(self):
+        sel = self._selected_rows()
+        if len(sel) == 1 and sel[0].mb_recording:
+            webbrowser.open(MB_URL + sel[0].mb_recording)
+        elif len(sel) == 1:
+            q = f"{sel[0].title} {sel[0].artist}".strip()
+            webbrowser.open("https://musicbrainz.org/search?type=recording&query=" +
+                            urllib.parse.quote(q))
+
+    def check_siae(self):
+        """Il repertorio SIAE non si può leggere in automatico: si apre il sito e si copia
+        il titolo da incollare nella ricerca delle opere."""
+        sel = self._selected_rows()
+        if len(sel) == 1:
+            r = sel[0]
+            self.root.clipboard_clear()
+            self.root.clipboard_append(r.work_title or r.title)
+            self.v_status.set(f"Titolo «{r.work_title or r.title}» copiato: incollalo nella ricerca "
+                              "delle opere del sito SIAE.")
+        webbrowser.open(SIAE_URL)
+
+    # ------------------------------------------------------------------ salvataggio
+    def save_list(self):
+        if self.busy:
+            return
+        if not self.rows:
+            messagebox.showinfo(APP_NAME, "La lista è vuota: aggiungi prima una cartella.")
+            return
+        path = filedialog.asksaveasfilename(
+            title="Salva la lista dei brani", defaultextension=".xlsx",
+            initialfile="Borderò brani.xlsx",
+            filetypes=[(n, "*" + e) for n, e in export.FORMATS])
+        if not path:
+            return
+        if not os.path.splitext(path)[1]:
+            path += ".xlsx"
+        try:
+            export.save(self.rows, path)
+        except Exception as e:  # noqa: BLE001
+            messagebox.showerror(APP_NAME, f"Lista non salvata:\n{e}")
+            return
+        red = sum(1 for r in self.rows if r.level == "rosso")
+        self.v_status.set(f"Lista salvata: {path}" +
+                          (f" · {red} brani senza autori, da completare" if red else ""))
+
+    def show_about(self):
+        messagebox.showinfo(
+            f"Info su {APP_NAME}",
+            f"{APP_NAME} {__version__}\n\nLegge i brani delle cartelle scelte e prepara l'elenco "
+            "con titoli e autori per il programma musicale (borderò).\n\nAutori: dai tag dei file e "
+            "da MusicBrainz (dati aperti, musicbrainz.org). I file audio non vengono modificati.\n"
+            "Controlla sempre gli autori sul repertorio SIAE prima della consegna.\n\n"
+            "Realizzato da AudioLab")
+
+    def quit(self):
+        self.cancel.set()
+        self.memory.settings.update(cartelle=self.folders, sottocartelle=bool(self.v_sub.get()),
+                                    cerca_tutti=bool(self.v_all.get()))
+        self.memory.save()
+        self.client.save()
+        self.root.destroy()
+
+
+def main():
+    root = tk.Tk()
+    App(root)
+    root.mainloop()

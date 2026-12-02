@@ -1,0 +1,172 @@
+"""Testi, ricerca su MusicBrainz (con risposte finte), memoria ed export."""
+import csv
+import json
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
+from bordero import export, musicbrainz  # noqa: E402
+from bordero.store import Memory, Row  # noqa: E402
+from bordero.text import (clean_title, from_filename, join_names, main_artist, similarity,  # noqa: E402
+                          split_names)
+from fake_mb import FakeFetch  # noqa: E402
+
+
+def test_text_helpers():
+    assert clean_title("Get Lucky (Radio Edit)") == "Get Lucky"
+    assert clean_title("Insomnia - Monster Mix") == "Insomnia"
+    assert clean_title("Blue (Da Ba Dee) [Gabry Ponte Remix]") == "Blue (Da Ba Dee)"
+    assert clean_title("Song feat. Someone") == "Song"
+    assert main_artist("Daft Punk feat. Pharrell Williams") == "Daft Punk"
+    assert main_artist("Bob Sinclar & Steve Edwards") == "Bob Sinclar"
+    assert similarity("Nel blu dipinto di blu", "Nel blu, dipinto di blu") == 1.0
+    assert similarity("Perché", "perche") == 1.0
+    assert similarity("Get Lucky", "Get Lucky radio edit") >= 0.9
+    assert similarity("Get Lucky", "Around the World") < 0.5
+    assert from_filename("/m/01 - Daft Punk - Get Lucky.mp3") == ("Daft Punk", "Get Lucky")
+    assert from_filename("/m/A2_Titolo strano.flac") == ("", "Titolo strano")
+    assert join_names(["A", "a", " B ", ""]) == "A, B"
+    assert split_names("A, B; C / D") == ["A", "B", "C", "D"]
+
+
+def _client(tmp_path=None):
+    fetch = FakeFetch()
+    cache = str(tmp_path / "cache.json") if tmp_path else None
+    return musicbrainz.Client(cache, fetch=fetch, interval=0), fetch
+
+
+def test_lookup_writers_and_skips_versions_without_credits():
+    c, fetch = _client()
+    res = musicbrainz.lookup(c, "Get Lucky (Radio Edit)", "Daft Punk feat. Pharrell Williams", 248)
+    # la versione radio non ha l'opera collegata: si usa la registrazione vicina che ce l'ha
+    assert res["composers"] == ["Thomas Bangalter", "Guy-Manuel de Homem-Christo",
+                                "Pharrell Williams", "Nile Rodgers"]
+    assert res["lyricists"] == [] and res["iswc"] == "T-912.010.736-5"
+    assert res["mb_recording"] == "rec-lucky" and 0.5 < res["confidence"] <= 1
+    assert all("User-Agent" not in u for u in fetch.urls)          # solo URL nella finta
+
+
+def test_lookup_composer_and_lyricists():
+    c, _ = _client()
+    res = musicbrainz.lookup(c, "Nel blu dipinto di blu", "Domenico Modugno", 211)
+    assert res["composers"] == ["Domenico Modugno"]
+    assert res["lyricists"] == ["Franco Migliacci", "Domenico Modugno"]
+    assert res["confidence"] >= 0.85 and res["work_title"] == "Nel blu, dipinto di blu"
+
+
+def test_lookup_by_musicbrainz_id_from_tags():
+    c, fetch = _client()
+    res = musicbrainz.lookup(c, "qualsiasi", "", 0, mb_recording="rec-volare")
+    assert res["confidence"] == 1.0 and res["composers"] == ["Domenico Modugno"]
+    assert len(fetch.urls) == 1                       # nessuna ricerca, solo il dettaglio
+
+
+def test_lookup_not_found_and_without_credits():
+    c, _ = _client()
+    res = musicbrainz.lookup(c, "Brano inesistente", "Nessuno", 100)
+    assert res["composers"] == [] and "non trovato" in res["note"]
+    res = musicbrainz.lookup(c, "Untitled", "Unknown Artist", 300)
+    assert res["composers"] == [] and "senza autori" in res["note"]
+
+
+def test_cache_avoids_second_request(tmp_path):
+    c, fetch = _client(tmp_path)
+    musicbrainz.lookup(c, "Nel blu dipinto di blu", "Domenico Modugno", 211)
+    n = len(fetch.urls)
+    c.save()
+    c2 = musicbrainz.Client(str(tmp_path / "cache.json"), fetch=fetch, interval=0)
+    musicbrainz.lookup(c2, "Nel blu dipinto di blu", "Domenico Modugno", 211)
+    assert len(fetch.urls) == n                       # tutto dalla memoria su disco
+
+
+def test_rate_limit_waits_between_requests():
+    import time
+    fetch = FakeFetch()
+    c = musicbrainz.Client(None, fetch=fetch, interval=0.3)
+    t0 = time.monotonic()
+    musicbrainz.lookup(c, "Nel blu dipinto di blu", "Domenico Modugno", 211)   # 2 richieste
+    assert time.monotonic() - t0 >= 0.3
+
+
+def test_503_is_retried(monkeypatch):
+    import urllib.error
+    calls = []
+
+    def flaky(url):
+        calls.append(url)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(url, 503, "slow down", {}, None)
+        return {"recordings": []}
+    monkeypatch.setattr(musicbrainz.time, "sleep", lambda s: None)
+    c = musicbrainz.Client(None, fetch=flaky, interval=0)
+    assert musicbrainz.search(c, "x", "") == []
+    assert len(calls) == 2
+
+
+def test_row_levels_and_memory(tmp_path):
+    f = tmp_path / "a.mp3"
+    f.write_bytes(b"x" * 10)
+    st = os.stat(f)
+    r = Row(path=str(f), title="T", mtime=st.st_mtime, size=st.st_size)
+    assert r.level == "rosso"
+    r.composers, r.source, r.confidence = ["A"], "MusicBrainz", 0.7
+    assert r.level == "giallo"
+    r.confidence = 0.9
+    assert r.level == "verde"
+    m = Memory(str(tmp_path / "mem.json"))
+    m.put(r)
+    m.save()
+    m2 = Memory(str(tmp_path / "mem.json"))
+    assert m2.get(str(f)).composers == ["A"]
+    f.write_bytes(b"y" * 20)                       # file cambiato: la memoria non vale più
+    assert m2.get(str(f)) is None
+
+
+def _rows():
+    return [Row(path="/m/01 lucky.mp3", title="Get Lucky", artist="Daft Punk", duration=369,
+                composers=["Thomas Bangalter", "Nile Rodgers"], source="MusicBrainz", confidence=0.9,
+                iswc="T-912.010.736-5"),
+            Row(path="/m/02 blu.flac", title="Nel blu, dipinto di blu", artist="Domenico Modugno",
+                duration=211, composers=["Domenico Modugno"], lyricists=["Franco Migliacci"],
+                source="tag"),
+            Row(path="/m/03 ignoto.wav", title="Untitled", note="non trovato su MusicBrainz")]
+
+
+def test_export_csv_txt(tmp_path):
+    p = export.save(_rows(), str(tmp_path / "lista.csv"))
+    raw = open(p, "rb").read()
+    assert raw.startswith(b"\xef\xbb\xbf")          # BOM per Excel
+    rows = list(csv.reader(open(p, encoding="utf-8-sig"), delimiter=";"))
+    assert rows[0][:6] == export.COLUMNS[:6]
+    assert rows[1][1] == "Get Lucky" and rows[1][2] == "Thomas Bangalter, Nile Rodgers"
+    assert rows[2][3] == "Franco Migliacci" and rows[2][5] == "3:31"
+    t = export.save(_rows(), str(tmp_path / "lista.txt"))
+    txt = open(t, encoding="utf-8").read()
+    assert "2. Nel blu, dipinto di blu  (3:31)" in txt and "Autori del testo: Franco Migliacci" in txt
+
+
+def test_export_xlsx_pdf(tmp_path):
+    openpyxl = pytest.importorskip("openpyxl")
+    p = export.save(_rows(), str(tmp_path / "lista.xlsx"))
+    ws = openpyxl.load_workbook(p)["Brani"]
+    assert ws["B2"].value == "Get Lucky" and ws["C3"].value == "Domenico Modugno"
+    assert ws.max_row == 4 and ws.freeze_panes == "A2"
+    pytest.importorskip("reportlab")
+    pdf = export.save(_rows() * 30, str(tmp_path / "lista.pdf"))
+    data = open(pdf, "rb").read()
+    assert data.startswith(b"%PDF") and data.count(b"/Type /Page") >= 3
+
+
+def test_export_unknown_format(tmp_path):
+    with pytest.raises(ValueError):
+        export.save(_rows(), str(tmp_path / "lista.doc"))
+
+
+def test_memory_file_is_json(tmp_path):
+    m = Memory(str(tmp_path / "m.json"))
+    m.settings["cartelle"] = ["/x"]
+    m.save()
+    assert json.load(open(tmp_path / "m.json"))["impostazioni"]["cartelle"] == ["/x"]

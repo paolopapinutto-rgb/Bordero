@@ -1,36 +1,161 @@
-name: Build Mac ARM64 & Windows x64
+name: Compila Borderò
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      versione:
+        description: "Versione da pubblicare in Releases (es. v0.1). Vuoto = solo compilazione"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
 
 jobs:
-  build:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg xvfb python3-tk
+      - run: python -m pip install --upgrade pip pytest pillow -r requirements.txt
+      - name: Test (con finestra su schermo virtuale e MusicBrainz vero)
+        env:
+          BORDERO_SHOTS: shots
+          BORDERO_LIVE: "1"
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" python -m pytest tests -q -rs
+      - name: Screenshot nel registro
+        if: always()
+        run: python tests/stampa_screenshot.py shots
+
+  windows:
+    name: Windows
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Librerie
+        run: python -m pip install --upgrade pip pyinstaller pytest pillow imageio-ffmpeg -r requirements.txt
+      - name: Test su Windows
+        shell: bash
+        env:
+          BORDERO_SHOTS: shots
+        run: python -m pytest tests -q -rs
+      - name: Screenshot nel registro
+        if: always()
+        shell: bash
+        run: python tests/stampa_screenshot.py shots
+      - name: Versione
+        shell: bash
+        run: |
+          V="${{ inputs.versione }}"
+          V="${V#v}"
+          if [[ "$V" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            sed -i "s/^__version__ = .*/__version__ = \"$V\"/" bordero/__init__.py
+          fi
+          V=$(python -c "import bordero; print(bordero.__version__)")
+          echo "BO_VERSION=$V" >> "$GITHUB_ENV"
+      - name: Crea Bordero.exe (cartella)
+        run: python -m PyInstaller --noconfirm --clean --windowed --name Bordero --collect-submodules mutagen bordero_app.py
+      - name: Pacchetto portatile
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force pacchetto | Out-Null
+          Copy-Item -Recurse dist/Bordero pacchetto/Bordero
+          Copy-Item LEGGIMI.txt pacchetto/Bordero/
+          Set-Content -Path pacchetto/Bordero/VERSIONE.txt -Value "Bordero $env:BO_VERSION" -Encoding ascii
+          if (-not (Test-Path pacchetto/Bordero/Bordero.exe)) { throw "Bordero.exe mancante" }
+          Compress-Archive -Path pacchetto/* -DestinationPath Bordero_Windows.zip -Force
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Q "/DAppVersion=$env:BO_VERSION" installer\bordero.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item installer_out/Bordero_Setup.exe Bordero_Windows_Setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bordero_Windows
+          path: |
+            Bordero_Windows.zip
+            Bordero_Windows_Setup.exe
+
+  mac:
+    name: Mac ${{ matrix.label }}
+    needs: test
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - os: macos-14
-            platform: macOS-ARM64
-            artifact_path: build/BeatGridApp_artefacts/Release/BeatGrid Pro.app
-          - os: windows-latest
-            platform: Windows-x64
-            artifact_path: build/BeatGridApp_artefacts/Release/BeatGrid Pro.exe
-
-    runs-on: ${{ matrix.os }}
-
+          - os: macos-15-intel
+            label: Intel
+          - os: macos-latest
+            label: AppleSilicon
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Configure CMake
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
-
-      - name: Build
-        run: cmake --build build --config Release --parallel 4
-
-      - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          name: BeatGrid-Pro-${{ matrix.platform }}
-          path: ${{ matrix.artifact_path }}
+          python-version: "3.12"
+      - name: Librerie
+        run: python -m pip install --upgrade pip pyinstaller pytest pillow imageio-ffmpeg -r requirements.txt
+      - name: Test su Mac
+        env:
+          BORDERO_SHOTS: shots
+        run: python -m pytest tests -q -rs
+      - name: Screenshot nel registro
+        if: always()
+        run: python tests/stampa_screenshot.py shots
+      - name: Versione
+        run: |
+          V="${{ inputs.versione }}"
+          V="${V#v}"
+          if [[ "$V" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            sed -i '' "s/^__version__ = .*/__version__ = \"$V\"/" bordero/__init__.py
+          fi
+          python -c "import bordero; print('Versione', bordero.__version__)"
+      - name: Crea Bordero.app
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --name Bordero \
+            --osx-bundle-identifier it.audiolab.bordero --collect-submodules mutagen bordero_app.py
+      - name: Pacchetto
+        run: |
+          mkdir -p pacchetto
+          ditto dist/Bordero.app pacchetto/Bordero.app
+          cp LEGGIMI_Mac.txt pacchetto/LEGGIMI.txt
+          ditto -c -k --sequesterRsrc pacchetto "Bordero_Mac_${{ matrix.label }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Bordero_Mac_${{ matrix.label }}
+          path: Bordero_Mac_${{ matrix.label }}.zip
+
+  release:
+    name: Pubblica la release
+    if: github.event_name == 'workflow_dispatch' && inputs.versione != ''
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: pacchetti
+          pattern: Bordero_*
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.versione }}
+          name: Borderò ${{ inputs.versione }}
+          target_commitish: ${{ github.sha }}
+          body_path: NOTE_RELEASE.md
+          files: |
+            pacchetti/*.zip
+            pacchetti/*.exe

@@ -1,0 +1,131 @@
+"""Finestra: cartella → lista → ricerca autori (MusicBrainz finto) → correzione → salvataggio."""
+import os
+import sys
+import time
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
+tk = pytest.importorskip("tkinter")
+
+
+def _display():
+    try:
+        r = tk.Tk()
+        r.destroy()
+        return True
+    except tk.TclError:
+        return False
+
+
+pytestmark = pytest.mark.skipif(not _display(), reason="serve uno schermo (xvfb)")
+
+
+def _pump(root, cond, timeout=20):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        root.update()
+        if cond():
+            return
+        time.sleep(0.02)
+    raise TimeoutError("condizione non raggiunta")
+
+
+def _shot(root, name):
+    d = os.environ.get("BORDERO_SHOTS")
+    if not d:
+        return
+    try:
+        from PIL import ImageGrab
+    except ImportError:
+        return
+    os.makedirs(d, exist_ok=True)
+    root.update()
+    x, y = root.winfo_rootx(), root.winfo_rooty()
+    w, h = root.winfo_width(), root.winfo_height()
+    ImageGrab.grab(bbox=(x, y, x + w, y + h)).save(os.path.join(d, name))
+
+
+def test_window_flow(tmp_path, monkeypatch):
+    import test_tags  # noqa: F401  (crea WAV)
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    from test_tags import _wav
+    mutagen = pytest.importorskip("mutagen")
+    from mutagen.id3 import TCOM, TIT2, TPE1
+    from mutagen.wave import WAVE
+
+    music = tmp_path / "musica"
+    music.mkdir()
+    _wav(music / "01 - Daft Punk - Get Lucky (Radio Edit).wav")
+    _wav(music / "02 - Unknown Artist - Untitled.wav")
+    p = _wav(music / "03 con tag.wav")
+    f = WAVE(str(p))
+    f.add_tags()
+    f.tags.add(TIT2(encoding=3, text="Nel blu, dipinto di blu"))
+    f.tags.add(TPE1(encoding=3, text="Domenico Modugno"))
+    f.tags.add(TCOM(encoding=3, text="Domenico Modugno"))
+    f.save()
+    for name in ("showinfo", "showerror"):
+        monkeypatch.setattr(gui.messagebox, name, lambda *a, **k: None)
+    opened = []
+    monkeypatch.setattr(gui.webbrowser, "open", lambda u: opened.append(u))
+
+    root = tk.Tk()
+    fetch = FakeFetch()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=fetch, interval=0))
+    try:
+        root.geometry("1000x640")
+        monkeypatch.setattr(gui.filedialog, "askdirectory", lambda **k: str(music))
+        app.add_folder()
+        _pump(root, lambda: not app.busy and len(app.rows) == 3)
+        assert [r.title for r in app.rows] == ["Get Lucky (Radio Edit)", "Untitled",
+                                               "Nel blu, dipinto di blu"]
+        assert app.rows[2].source == "tag" and app.rows[0].level == "rosso"
+        app.search()
+        _pump(root, lambda: not app.busy)
+        lucky = app.rows[0]
+        assert lucky.source == "MusicBrainz" and "Nile Rodgers" in lucky.composers
+        assert app.rows[1].level == "rosso" and "senza autori" in app.rows[1].note
+        assert not any("03" in u for u in fetch.urls)          # il brano con tag non si cerca
+        assert app.tree.item(str(id(lucky)), "values")[2].startswith("Thomas Bangalter")
+        _shot(root, "finestra_lista.png")
+        # correzione a mano del brano senza autori
+        app.tree.selection_set(str(id(app.rows[1])))
+        root.update()
+        app.v_title.set("Senza titolo")
+        app.v_comp.set("Mario Rossi, Luigi Bianchi")
+        app.apply_edit()
+        assert app.rows[1].composers == ["Mario Rossi", "Luigi Bianchi"]
+        assert app.rows[1].source == "a mano" and app.rows[1].level == "verde"
+        app.check_siae()
+        assert root.clipboard_get() == "Senza titolo" and opened[-1] == gui.SIAE_URL
+        _shot(root, "finestra_correzione.png")
+        for ext in (".xlsx", ".csv", ".pdf", ".txt"):
+            out = str(tmp_path / ("lista" + ext))
+            monkeypatch.setattr(gui.filedialog, "asksaveasfilename", lambda o=out, **k: o)
+            app.save_list()
+            assert os.path.getsize(out) > 0, ext
+        # togliere dalla lista non cancella i file
+        app.tree.selection_set(str(id(app.rows[0])))
+        app.remove_selected()
+        assert len(app.rows) == 2 and len(os.listdir(music)) == 3
+    finally:
+        app.quit()
+    # al riavvio: cartella, ricerche e correzioni ricordate, nessuna nuova richiesta
+    n = len(fetch.urls)
+    root = tk.Tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=fetch, interval=0))
+    try:
+        _pump(root, lambda: not app.busy and len(app.rows) == 3)
+        man = [r for r in app.rows if r.source == "a mano"]
+        assert man and man[0].composers == ["Mario Rossi", "Luigi Bianchi"]
+        app.search()
+        _pump(root, lambda: not app.busy)
+        assert len(fetch.urls) == n
+    finally:
+        app.quit()
