@@ -91,7 +91,29 @@ def _artist_names(artists):
     return " ".join(_clean_name(a.get("name")) for a in artists or [])
 
 
-def lookup(client, title, artist, duration=0.0, max_releases=4):
+def _release_ids(client, title, artist, limit):
+    """Release candidate, in ordine, da più ricerche: titolo + artista, ricerca libera,
+    solo titolo (per le compilation, dove l'artista del disco è «Various»)."""
+    t = clean_title(title)
+    queries = []
+    if artist:
+        queries.append({"type": "release", "track": t, "artist": main_artist(artist)})
+        queries.append({"type": "release", "q": f"{main_artist(artist)} {t}"})
+    queries.append({"type": "release", "track": t})
+    seen = []
+    for q in queries:
+        data = client.get("database/search", per_page=10, **q) or {}
+        for r in data.get("results", []):
+            if r.get("type", "release") == "release" and r.get("id") not in seen:
+                seen.append(r.get("id"))
+            if len(seen) >= limit:
+                return seen
+        if seen and len(seen) >= 3:          # già abbastanza candidati dalla ricerca precisa
+            return seen
+    return seen
+
+
+def lookup(client, title, artist, duration=0.0, max_releases=8):
     """Autori di un brano da Discogs. Stessa forma del risultato di MusicBrainz, con
     discogs_release al posto di mb_recording."""
     res = {"composers": [], "lyricists": [], "confidence": 0.0, "discogs_release": "",
@@ -99,17 +121,13 @@ def lookup(client, title, artist, duration=0.0, max_releases=4):
     if not client.token:
         res["note"] = "Discogs: manca il token"
         return res
-    params = {"type": "release", "track": clean_title(title), "per_page": 10}
-    if artist:
-        params["artist"] = main_artist(artist)
-    data = client.get("database/search", **params) or {}
-    results = [r for r in data.get("results", []) if r.get("type") == "release"]
-    if not results:
+    ids = _release_ids(client, title, artist, max_releases)
+    if not ids:
         res["note"] = "non trovato su Discogs"
         return res
     best_found = None
-    for r in results[:max_releases]:
-        rel = client.get(f"releases/{r['id']}") or {}
+    for rid in ids:
+        rel = client.get(f"releases/{rid}") or {}
         for tr in rel.get("tracklist", []):
             if tr.get("type_", "track") != "track":
                 continue
@@ -118,21 +136,26 @@ def lookup(client, title, artist, duration=0.0, max_releases=4):
             if t < 0.85:
                 continue
             credit = _artist_names(tr.get("artists")) or _artist_names(rel.get("artists"))
-            a = max(similarity(artist, credit), similarity(main_artist(artist), main_artist(credit))) \
-                if artist else 0.5
+            if artist:
+                a = max(similarity(artist, credit), similarity(main_artist(artist), main_artist(credit)))
+                if a < 0.6:                   # stesso titolo, altro artista
+                    continue
+            else:
+                a = 0.5
             d = _secs(tr.get("duration"))
             dsc = max(0.0, 1.0 - abs(duration - d) / 20.0) if (duration and d) else 0.5
             score = 0.45 * t + 0.35 * a + 0.20 * dsc
             comp, lyr = _people(tr.get("extraartists"))
             c2, l2 = _people(rel.get("extraartists"), tr.get("position"))
             comp, lyr = comp + c2, lyr + l2
-            cover = next((i.get("uri") for i in rel.get("images", []) if i.get("type") == "primary"),
-                         (rel.get("images") or [{}])[0].get("uri", "") if rel.get("images") else "")
+            imgs = rel.get("images") or []
+            cover = next((i.get("uri") for i in imgs if i.get("type") == "primary"),
+                         imgs[0].get("uri", "") if imgs else "")
             cand = (score, comp, lyr, rel, tr, cover)
             if comp or lyr:
                 if best_found is None or score > best_found[0]:
                     best_found = cand
-            if best_found is None and not res["discogs_release"]:
+            elif not res["discogs_release"]:
                 res.update(discogs_release=str(rel.get("id", "")), cover_url=cover,
                            confidence=round(score, 3))
         if best_found is not None and best_found[0] >= 0.85:

@@ -48,3 +48,19 @@ def test_not_found():
     c, _ = _client()
     res = discogs.lookup(c, "Brano che non esiste", "Nessuno")
     assert res["composers"] == [] and "non trovato" in res["note"]
+
+
+def test_compilation_found_by_title_only():
+    """«Ball and Chain» di Wax è in una compilation: l'artista del disco è «Various»."""
+    c, f = _client()
+    res = discogs.lookup(c, "Ball and Chain", "Wax", 516)
+    assert res["composers"] == ["Mario Cera"]                 # non quello di Big Mama Thornton
+    assert res["discogs_release"] == "201" and res["cover_url"].endswith("201.jpg")
+    assert any("artist=Wax" in u for u in f.urls) and any("track=Ball" in u and "artist" not in u
+                                                          for u in f.urls)
+
+
+def test_same_title_other_artist_is_skipped():
+    c, _ = _client()
+    res = discogs.lookup(c, "Ball and Chain", "Janis Joplin", 300)
+    assert res["composers"] == [] and res["discogs_release"] == ""

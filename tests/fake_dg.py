@@ -16,7 +16,19 @@ RELEASES = {
     102: {"id": 102, "title": "Senza crediti", "artists": [{"name": "DJ Uno"}], "images": [],
           "tracklist": [{"position": "1", "type_": "track", "title": "Notte Bianca", "duration": "3:30"}]},
 }
-SEARCH = {("notte bianca", "dj uno"): [102, 101]}
+RELEASES[201] = {"id": 201, "title": "Club Classics Vol. 3", "artists": [{"name": "Various"}],
+                 "images": [{"type": "secondary", "uri": "https://i.discogs.com/201.jpg"}],
+                 "tracklist": [
+                     {"position": "1", "type_": "track", "title": "Ball And Chain (Original Mix)",
+                      "duration": "8:36", "artists": [{"name": "Wax (14)"}],
+                      "extraartists": [{"name": "Mario Cera", "role": "Written-By"}]},
+                     {"position": "2", "type_": "track", "title": "Ball & Chain",
+                      "duration": "4:00", "artists": [{"name": "Big Mama Thornton"}],
+                      "extraartists": [{"name": "Willie Mae Thornton", "role": "Written-By"}]}]}
+SEARCH = {("notte bianca", "dj uno"): [102, 101],
+          # compilation: con artist=Wax non si trova (l'artista del disco è «Various»)
+          ("ball and chain", ""): [201]}
+QSEARCH = {}
 
 
 class FakeFetch:
@@ -28,7 +40,10 @@ class FakeFetch:
         u = urllib.parse.urlparse(url)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(u.query).items()}
         if u.path == "/database/search":
-            ids = SEARCH.get((q.get("track", "").lower(), q.get("artist", "").lower()), [])
+            if "q" in q:
+                ids = QSEARCH.get(q["q"].lower(), [])
+            else:
+                ids = SEARCH.get((q.get("track", "").lower(), q.get("artist", "").lower()), [])
             return {"results": [{"id": i, "type": "release", "title": RELEASES[i]["title"]} for i in ids]}
         if u.path.startswith("/releases/"):
             return RELEASES[int(u.path.rsplit("/", 1)[1])]
