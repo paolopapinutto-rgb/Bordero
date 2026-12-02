@@ -85,19 +85,31 @@ class App:
                    command=self.add_folder).pack(side="left")
         ttk.Button(tb, text="Svuota", command=self.clear).pack(side="left", padx=(6, 0))
         ttk.Separator(tb, orient="vertical").pack(side="left", fill="y", padx=10)
-        self.btn_search = ttk.Button(tb, text="🔍  Cerca autori", command=self.search)
-        self.btn_search.pack(side="left")
-        self.btn_stop = ttk.Button(tb, text="■  Ferma", command=self.stop)
-        self.btn_stop.pack(side="left", padx=(6, 0))
-        self.btn_stop.state(["disabled"])
-        ttk.Button(tb, text="Controlla su SIAE", command=self.check_siae).pack(side="left", padx=(6, 0))
         self.btn_covers = ttk.Button(tb, text="🖼  Copertine", command=self.add_covers)
-        self.btn_covers.pack(side="left", padx=(6, 0))
+        self.btn_covers.pack(side="left")
         ttk.Separator(tb, orient="vertical").pack(side="left", fill="y", padx=10)
         self.btn_save = ttk.Button(tb, text="💾  Salva lista", command=self.save_list)
         self.btn_save.pack(side="left")
         ttk.Button(tb, text="ⓘ  Info", command=self.show_about).pack(side="right")
         ttk.Button(tb, text="⚙  Impostazioni", command=self.show_settings).pack(side="right", padx=(0, 6))
+
+        # tutti i pulsanti di ricerca insieme, su una riga loro
+        sr = ttk.Frame(r, padding=(8, 0, 8, 6))
+        sr.pack(fill="x")
+        ttk.Label(sr, text="Ricerca autori:", style="Dim.TLabel").pack(side="left", padx=(0, 8))
+        self.btn_search = ttk.Button(sr, text="🔍  Cerca autori", command=self.search)
+        self.btn_search.pack(side="left")
+        self.btn_research = ttk.Button(sr, text="↻  Cerca di nuovo i selezionati",
+                                       command=self.research_selected)
+        self.btn_research.pack(side="left", padx=(6, 0))
+        self.btn_stop = ttk.Button(sr, text="■  Ferma", command=self.stop)
+        self.btn_stop.pack(side="left", padx=(6, 0))
+        self.btn_stop.state(["disabled"])
+        ttk.Separator(sr, orient="vertical").pack(side="left", fill="y", padx=10)
+        ttk.Label(sr, text="Controlla su:", style="Dim.TLabel").pack(side="left", padx=(0, 8))
+        ttk.Button(sr, text="SIAE", command=self.check_siae).pack(side="left")
+        self.btn_mb = ttk.Button(sr, text="MusicBrainz", command=self.open_mb)
+        self.btn_mb.pack(side="left", padx=(6, 0))
 
         opt = ttk.Frame(r, padding=(8, 0, 8, 4))
         opt.pack(fill="x")
@@ -150,10 +162,6 @@ class App:
         bt.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(4, 0))
         self.btn_apply = ttk.Button(bt, text="Applica", command=self.apply_edit)
         self.btn_apply.pack(side="left")
-        self.btn_mb = ttk.Button(bt, text="Apri su MusicBrainz", command=self.open_mb)
-        self.btn_mb.pack(side="left", padx=(6, 0))
-        self.btn_research = ttk.Button(bt, text="Cerca di nuovo", command=self.research_selected)
-        self.btn_research.pack(side="left", padx=(6, 0))
         self.v_detail = tk.StringVar(value="Seleziona un brano per vederne i dettagli o correggerlo.")
         ttk.Label(bt, textvariable=self.v_detail, style="PDim.TLabel").pack(side="left", padx=(12, 0))
 
@@ -364,7 +372,7 @@ class App:
         self.busy = True
         self.cancel.clear()
         self.v_status.set(msg)
-        for b in (self.btn_search, self.btn_save, self.btn_covers):
+        for b in (self.btn_search, self.btn_research, self.btn_save, self.btn_covers):
             b.state(["disabled"])
         self.btn_stop.state(["!disabled"])
 
@@ -395,7 +403,7 @@ class App:
                     self.pb.configure(maximum=max(1, msg[2]), value=msg[1])
                 elif kind == "done":
                     self.busy = False
-                    for b in (self.btn_search, self.btn_save, self.btn_covers):
+                    for b in (self.btn_search, self.btn_research, self.btn_save, self.btn_covers):
                         b.state(["!disabled"])
                     self.btn_stop.state(["disabled"])
                     self.memory.save()
@@ -488,6 +496,9 @@ class App:
 
     def open_mb(self):
         sel = self._selected_rows()
+        if len(sel) != 1:
+            messagebox.showinfo("Controlla su MusicBrainz", "Seleziona prima un brano nella lista.")
+            return
         if len(sel) == 1 and sel[0].mb_recording:
             webbrowser.open(MB_URL + sel[0].mb_recording)
         elif len(sel) == 1:
