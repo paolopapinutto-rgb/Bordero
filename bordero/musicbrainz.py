@@ -180,6 +180,47 @@ def credits(client, recording_id):
             "composers": composers, "lyricists": lyricists, "iswc": iswcs}
 
 
+def _work_people(work):
+    composers, lyricists = [], []
+    for wr in work.get("relations", []) or []:
+        if wr.get("target-type") != "artist":
+            continue
+        name = (wr.get("artist") or {}).get("name", "")
+        if wr.get("type") in COMPOSER_TYPES:
+            composers.append(name)
+        if wr.get("type") in LYRICIST_TYPES:
+            lyricists.append(name)
+    return composers, lyricists
+
+
+def search_work(client, title, artist):
+    """Seconda strada: l'opera cercata per titolo (e per artista collegato). Utile quando
+    le registrazioni trovate non hanno l'opera collegata. → (affidabilità, opera completa)."""
+    t = clean_title(title)
+    queries = []
+    if artist:
+        queries.append("work:" + _q(t) + " AND artist:" + _q(main_artist(artist)))
+    queries.append("work:" + _q(t))
+    for qi, q in enumerate(queries):
+        data = client.get("work", query=q, limit=5) or {}
+        works = data.get("works", [])
+        scored = []
+        for w in works:
+            ts = max(similarity(t, w.get("title", "")), similarity(title, w.get("title", "")))
+            if ts < 0.85:
+                continue
+            # con l'artista nella ricerca l'opera è sua; senza, è solo un titolo uguale
+            scored.append(((0.9 if qi == 0 and artist else 0.6) * ts, w))
+        scored.sort(key=lambda x: -x[0])
+        for sc, w in scored[:2]:
+            full = client.get("work/" + w["id"], inc="artist-rels") or {}
+            comp, lyr = _work_people(full)
+            if comp or lyr:
+                full["_composers"], full["_lyricists"] = comp, lyr
+                return round(sc, 3), full
+    return 0.0, None
+
+
 def lookup(client, title, artist, duration=0.0, mb_recording=""):
     """Autori di un brano. → dizionario con composers, lyricists, confidence (0–1),
     mb_recording, work_title, iswc, note."""
@@ -197,8 +238,7 @@ def lookup(client, title, artist, duration=0.0, mb_recording=""):
             return res
     cands = search(client, title, artist, duration)
     if not cands:
-        res["note"] = "non trovato su MusicBrainz"
-        return res
+        return _by_work(client, title, artist, res)
     # gli autori sono dell'opera, non della singola versione: se la registrazione più
     # simile (es. il radio edit) non ha l'opera collegata, vanno bene anche le altre
     # versioni con lo stesso titolo e lo stesso artista, di qualunque durata
@@ -207,7 +247,7 @@ def lookup(client, title, artist, duration=0.0, mb_recording=""):
     for sc, rec in cands:
         t, a = _parts(rec, title, artist)
         same_work = t >= 0.85 and (a >= 0.75 or not artist)
-        if tried >= 4 or not (sc >= best - 0.08 or same_work):
+        if tried >= 6 or not (sc >= best - 0.08 or same_work):
             continue
         tried += 1
         c = credits(client, rec["id"])
@@ -218,6 +258,20 @@ def lookup(client, title, artist, duration=0.0, mb_recording=""):
                        work_title=c["works"][0]["title"] if c["works"] else "",
                        iswc=", ".join(c["iswc"]))
             return res
-    res.update(confidence=round(best, 3), mb_recording=cands[0][1]["id"],
-               note="trovato su MusicBrainz, ma senza autori")
+    return _by_work(client, title, artist, res, best, cands[0][1]["id"])
+
+
+def _by_work(client, title, artist, res, best=0.0, rec_id=""):
+    """Ultima strada: cerca direttamente l'opera."""
+    sc, work = search_work(client, title, artist)
+    if work:
+        res.update(composers=work["_composers"], lyricists=work["_lyricists"], confidence=sc,
+                   mb_recording=rec_id, work_title=work.get("title", ""),
+                   iswc=", ".join(work.get("iswcs") or []), note="autori trovati cercando l'opera")
+        return res
+    if rec_id:
+        res.update(confidence=round(best, 3), mb_recording=rec_id,
+                   note="trovato su MusicBrainz, ma senza autori")
+    else:
+        res["note"] = "non trovato su MusicBrainz"
     return res

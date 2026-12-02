@@ -50,7 +50,16 @@ def _summary(rid, score):
     return r
 
 
+WORKS = {
+    "w-sole": {"id": "w-sole", "title": "'O sole mio", "iswcs": ["T-000.000.001-0"],
+               "relations": [
+                   {"type": "composer", "target-type": "artist", "artist": _artist("Eduardo di Capua")},
+                   {"type": "lyricist", "target-type": "artist", "artist": _artist("Giovanni Capurro")}]},
+}
+WORK_SEARCHES = {("o sole mio", "luciano pavarotti"): [], ("o sole mio", ""): ["w-sole"]}
+
 SEARCHES = {
+    ("o sole mio", "luciano pavarotti"): [("rec-white", 70)],
     ("get lucky", "daft punk"): [("rec-lucky-radio", 100), ("rec-lucky", 98)],
     ("nel blu, dipinto di blu", "domenico modugno"): [("rec-volare", 100)],
     ("untitled", "unknown artist"): [("rec-white", 90)],
@@ -75,6 +84,16 @@ class FakeFetch:
             key = (norm(t.group(1) if t else ""), norm(a.group(1) if a else ""))
             hits = next((v for k, v in SEARCHES.items() if (norm(k[0]), norm(k[1])) == key), [])
             return {"count": len(hits), "recordings": [_summary(r, s) for r, s in hits]}
+        if path == "work":
+            query = q["query"][0]
+            t = re.search(r'work:"([^"]*)"', query)
+            a = re.search(r'artist:"([^"]*)"', query)
+            key = (norm(t.group(1) if t else ""), norm(a.group(1) if a else ""))
+            ids = next((v for k, v in WORK_SEARCHES.items() if (norm(k[0]), norm(k[1])) == key), [])
+            return {"count": len(ids), "works": [{"id": i, "title": WORKS[i]["title"], "score": 100}
+                                                 for i in ids]}
+        if path.startswith("work/"):
+            return WORKS[path.split("/", 1)[1]]
         if path.startswith("recording/"):
             rid = path.split("/", 1)[1]
             if rid not in RECORDINGS:

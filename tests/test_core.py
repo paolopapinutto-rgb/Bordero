@@ -72,6 +72,14 @@ def test_lookup_not_found_and_without_credits():
     assert res["composers"] == [] and "senza autori" in res["note"]
 
 
+def test_lookup_by_work_when_recordings_have_no_credits():
+    c, _ = _client()
+    res = musicbrainz.lookup(c, "'O sole mio", "Luciano Pavarotti", 180)
+    assert res["composers"] == ["Eduardo di Capua"] and res["lyricists"] == ["Giovanni Capurro"]
+    # trovata solo per titolo (l'interprete non è l'autore): da controllare, giallo
+    assert res["confidence"] < 0.85 and "opera" in res["note"]
+
+
 def test_cache_avoids_second_request(tmp_path):
     c, fetch = _client(tmp_path)
     musicbrainz.lookup(c, "Nel blu dipinto di blu", "Domenico Modugno", 211)
