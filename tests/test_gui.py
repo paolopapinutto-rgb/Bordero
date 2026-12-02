@@ -174,6 +174,7 @@ def test_discogs_fallback_and_settings(tmp_path, monkeypatch):
         _pump(root, lambda: not app.busy)
         row = app.rows[0]
         assert row.searched and not row.composers and row.level == "rosso"
+        assert "token" in app.v_dg.get() and "Discogs" in app.v_status.get()
         # token nelle impostazioni → Discogs per i brani ancora senza autori
         app.dg_fetch = dg = DgFetch()
         w = app.show_settings()
@@ -186,6 +187,13 @@ def test_discogs_fallback_and_settings(tmp_path, monkeypatch):
         assert row.source == "Discogs" and row.composers == ["Luca Verdi", "Anna Bianchi"]
         assert row.lyricists == ["Sara Neri"] and row.searched_dg and dg.urls
         assert app.tree.item(str(id(row)), "values")[5].startswith("Discogs")
+        assert app.v_dg.get() == "Discogs attivo"
+        opened = []
+        monkeypatch.setattr(gui.webbrowser, "open", lambda u: opened.append(u))
+        app.tree.selection_set(str(id(row)))
+        root.update()
+        app.open_discogs()
+        assert opened[-1] == "https://www.discogs.com/release/101"
         _shot(root, "finestra_discogs.png")
     finally:
         app.quit()

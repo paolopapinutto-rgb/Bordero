@@ -110,6 +110,11 @@ class App:
         ttk.Button(sr, text="SIAE", command=self.check_siae).pack(side="left")
         self.btn_mb = ttk.Button(sr, text="MusicBrainz", command=self.open_mb)
         self.btn_mb.pack(side="left", padx=(6, 0))
+        self.btn_dg = ttk.Button(sr, text="Discogs", command=self.open_discogs)
+        self.btn_dg.pack(side="left", padx=(6, 0))
+        self.v_dg = tk.StringVar()
+        ttk.Label(sr, textvariable=self.v_dg, style="Dim.TLabel").pack(side="left", padx=(10, 0))
+        self._update_dg_label()
 
         opt = ttk.Frame(r, padding=(8, 0, 8, 4))
         opt.pack(fill="x")
@@ -231,6 +236,12 @@ class App:
         tok = self.memory.settings.get("discogs_token", "")
         self.dg = discogs.Client(tok, os.path.join(data_dir(), "discogs_cache.json"),
                                  fetch=self.dg_fetch) if tok else None
+        if hasattr(self, "v_dg"):
+            self._update_dg_label()
+
+    def _update_dg_label(self):
+        self.v_dg.set("Discogs attivo" if self.dg else
+                      "Discogs spento: aggiungi il token in ⚙ Impostazioni")
 
     def _needs(self, row, force=False):
         if force:
@@ -296,7 +307,10 @@ class App:
             self.client.save()
             if self.dg:
                 self.dg.save()
-            return f"Ricerca finita: autori trovati per {found} brani su {len(todo)}"
+            hint = ""
+            if self.dg is None and any(not (r.composers or r.lyricists) for r in todo):
+                hint = " · per cercare anche su Discogs aggiungi il token in ⚙ Impostazioni"
+            return f"Ricerca finita: autori trovati per {found} brani su {len(todo)}" + hint
         self._run(job, "Cerco gli autori…")
 
     def add_covers(self):
@@ -506,6 +520,20 @@ class App:
             webbrowser.open("https://musicbrainz.org/search?type=recording&query=" +
                             urllib.parse.quote(q))
 
+    def open_discogs(self):
+        """Pagina Discogs del brano: la release trovata, oppure la ricerca titolo + artista."""
+        from .text import clean_title, main_artist
+        sel = self._selected_rows()
+        if len(sel) != 1:
+            messagebox.showinfo("Controlla su Discogs", "Seleziona prima un brano nella lista.")
+            return
+        r = sel[0]
+        if r.discogs_release:
+            webbrowser.open("https://www.discogs.com/release/" + r.discogs_release)
+        else:
+            q = f"{main_artist(r.artist)} {clean_title(r.title)}".strip()
+            webbrowser.open("https://www.discogs.com/search/?type=all&q=" + urllib.parse.quote(q))
+
     def check_siae(self):
         """Il repertorio SIAE non si può leggere in automatico: si apre l'Archivio Opere e si
         copia il titolo pulito (senza «Radio Edit», «feat.»…) da incollare nella ricerca."""
@@ -557,9 +585,13 @@ class App:
         f.pack(fill="both", expand=True)
         ttk.Label(f, text="Token di Discogs (facoltativo)", font=F_BOLD).pack(anchor="w")
         ttk.Label(f, text="Serve per cercare gli autori su Discogs quando MusicBrainz non li ha, e "
-                          "per le copertine da Discogs.\nSi crea gratis: discogs.com → Impostazioni "
-                          "→ Sviluppatori → «Generate new token».", style="Dim.TLabel",
-                  justify="left").pack(anchor="w", pady=(2, 8))
+                          "per le copertine da Discogs. È gratuito.\n\n"
+                          "1. Premi «Apri la pagina dei token» ed entra con il tuo account Discogs\n"
+                          "    (se non ce l'hai, crealo: è gratis).\n"
+                          "2. Nella pagina «Developers» premi «Generate new token».\n"
+                          "3. Copia il codice che compare e incollalo qui sotto (Ctrl+V).\n"
+                          "4. Premi «Salva». Poi «Cerca autori» userà anche Discogs.",
+                  style="Dim.TLabel", justify="left").pack(anchor="w", pady=(2, 8))
         tok = tk.StringVar(value=self.memory.settings.get("discogs_token", ""))
         e = ttk.Entry(f, textvariable=tok, width=52)
         e.pack(fill="x")
