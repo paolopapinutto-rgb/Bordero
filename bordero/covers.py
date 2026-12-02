@@ -1,9 +1,9 @@
 """Copertine: trovate su Cover Art Archive (MusicBrainz) o Discogs e scritte nei tag.
 
-Regola: si scrive SOLO nei file che non hanno già una copertina. Il suono non viene
-toccato: cambia solo la parte dei tag.
+Regole: si scrive SOLO nei file WAV, AIFF e MP3, e solo se non hanno già una copertina.
+Gli altri formati (FLAC, M4A, OGG…) non vengono mai toccati. Il suono non cambia:
+cambia solo la parte dei tag.
 """
-import base64
 import time
 import urllib.error
 import urllib.request
@@ -11,7 +11,7 @@ import urllib.request
 from .musicbrainz import USER_AGENT
 
 CAA = "https://coverartarchive.org/release/{}/front-500"
-SUPPORTED = (".mp3", ".wav", ".aif", ".aiff", ".flac", ".m4a", ".mp4", ".aac", ".alac", ".ogg", ".opus")
+SUPPORTED = (".mp3", ".wav", ".aif", ".aiff")      # copertine solo in questi formati
 
 
 def _mime(data):
@@ -92,7 +92,7 @@ def write_cover(path, data):
     if f is None:
         return False
     kind = type(f).__name__
-    if kind in ("MP3", "WAVE", "AIFF") or isinstance(f.tags, ID3):
+    if kind in ("MP3", "WAVE", "AIFF"):
         if f.tags is None:
             f.add_tags()
         f.tags.add(APIC(encoding=3, mime=mime, type=3, desc="Cover", data=data))
@@ -100,27 +100,5 @@ def write_cover(path, data):
             f.save(v2_version=3)
         else:
             f.save()
-        return True
-    if kind == "FLAC":
-        from mutagen.flac import Picture
-        pic = Picture()
-        pic.type, pic.mime, pic.desc, pic.data = 3, mime, "Cover", data
-        f.add_picture(pic)
-        f.save()
-        return True
-    if kind == "MP4":
-        from mutagen.mp4 import MP4Cover
-        fmt = MP4Cover.FORMAT_PNG if mime == "image/png" else MP4Cover.FORMAT_JPEG
-        if f.tags is None:
-            f.add_tags()
-        f.tags["covr"] = [MP4Cover(data, imageformat=fmt)]
-        f.save()
-        return True
-    if kind in ("OggVorbis", "OggOpus"):
-        from mutagen.flac import Picture
-        pic = Picture()
-        pic.type, pic.mime, pic.desc, pic.data = 3, mime, "Cover", data
-        f["metadata_block_picture"] = [base64.b64encode(pic.write()).decode("ascii")]
-        f.save()
         return True
     return False

@@ -11,8 +11,10 @@ BORDERÒ – autori dei brani per il programma musicale
    mancanti. Seleziona un brano per correggerlo; «Controlla su SIAE» copia il
    titolo e apre il sito SIAE per la ricerca delle opere.
 4. «Salva lista»: Excel, CSV, PDF o testo.
+5. «Copertine»: aggiunge la copertina nei tag dei brani WAV, AIFF e MP3 che non
+   ce l'hanno (gli altri formati e le copertine già presenti non vengono toccati).
 
-I file audio non vengono mai modificati. Prima di consegnare il borderò
+A parte le copertine (solo se le aggiungi tu), i file audio non vengono modificati. Prima di consegnare il borderò
 verifica gli autori sul repertorio SIAE.
 
 Realizzato da AudioLab

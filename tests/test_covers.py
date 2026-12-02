@@ -58,9 +58,12 @@ def test_write_cover_wav_only_once(tmp_path):
     assert WAVE(p).tags.getall("APIC")[0].data == JPEG
 
 
-@pytest.mark.parametrize("ext,args", [(".mp3", ["-c:a", "libmp3lame"]), (".flac", ["-c:a", "flac"]),
-                                      (".m4a", ["-c:a", "aac"]), (".ogg", ["-c:a", "libvorbis"])])
-def test_write_cover_formats(tmp_path, ext, args):
+@pytest.mark.parametrize("ext,args,ok", [(".mp3", ["-c:a", "libmp3lame"], True),
+                                         (".aiff", ["-c:a", "pcm_s16be"], True),
+                                         (".flac", ["-c:a", "flac"], False),
+                                         (".m4a", ["-c:a", "aac"], False)])
+def test_write_cover_formats(tmp_path, ext, args, ok):
+    """Copertine solo in MP3, WAV e AIFF: FLAC e M4A restano identici."""
     mutagen = pytest.importorskip("mutagen")
     from test_tags import _ffmpeg, _wav
     ff = _ffmpeg()
@@ -71,9 +74,12 @@ def test_write_cover_formats(tmp_path, ext, args):
     r = subprocess.run([ff, "-v", "error", "-y", "-i", str(src), *args, out], capture_output=True)
     if r.returncode != 0:
         pytest.skip("codifica non disponibile: " + ext)
+    before = open(out, "rb").read()
     assert not covers.has_cover(out)
-    assert covers.write_cover(out, JPEG) is True
-    assert covers.has_cover(out)
-    assert covers.write_cover(out, JPEG) is False
-    f = mutagen.File(out)
-    assert abs(f.info.length - 2.0) < 0.2                   # il suono è rimasto
+    assert covers.write_cover(out, JPEG) is ok
+    if ok:
+        assert covers.has_cover(out)
+        assert covers.write_cover(out, JPEG) is False
+        assert abs(mutagen.File(out).info.length - 2.0) < 0.2      # il suono è rimasto
+    else:
+        assert open(out, "rb").read() == before and not covers.has_cover(out)

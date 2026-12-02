@@ -296,11 +296,12 @@ class App:
         todo = [r for r in self.rows if not r.has_cover and not r.error
                 and r.path.lower().endswith(covers.SUPPORTED)]
         if not todo:
-            self.v_status.set("Tutti i brani hanno già la copertina." + self._summary())
+            self.v_status.set("Nessun brano WAV, AIFF o MP3 senza copertina." + self._summary())
             return
         if not messagebox.askyesno(
-                "Copertine", f"Aggiungo la copertina ai {len(todo)} brani che non ce l'hanno?\n\n"
-                "Le copertine già presenti non vengono toccate. Nei file cambiano solo i tag, "
+                "Copertine", f"Aggiungo la copertina ai {len(todo)} brani WAV, AIFF e MP3 che non "
+                "ce l'hanno?\n\nGli altri formati e le copertine già presenti non vengono toccati. "
+                "Nei file cambiano solo i tag, "
                 "non il suono. Per trovarla il brano deve essere riconosciuto (MusicBrainz o "
                 "Discogs): se serve, prima lo cerco."):
             return
