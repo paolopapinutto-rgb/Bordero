@@ -34,7 +34,12 @@ class NetworkError(Exception):
 
 
 class Client:
-    """Richieste a MusicBrainz con limite di velocità, tentativi e memoria su disco."""
+    """Richieste a un servizio JSON (MusicBrainz, Discogs) con limite di velocità,
+    tentativi e memoria su disco."""
+
+    api = API
+    service = "MusicBrainz"
+    extra_params = {"fmt": "json"}
 
     def __init__(self, cache_path=None, fetch=None, interval=MIN_INTERVAL):
         self.cache_path = cache_path
@@ -64,16 +69,17 @@ class Client:
         except OSError:
             pass
 
-    @staticmethod
-    def _http(url):
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT,
-                                                   "Accept": "application/json"})
+    def headers(self):
+        return {"User-Agent": USER_AGENT, "Accept": "application/json"}
+
+    def _http(self, url):
+        req = urllib.request.Request(url, headers=self.headers())
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.loads(r.read().decode("utf-8"))
 
     def get(self, path, **params):
-        params["fmt"] = "json"
-        url = API + path + "?" + urllib.parse.urlencode(sorted(params.items()))
+        params.update(self.extra_params)
+        url = self.api + path + ("?" + urllib.parse.urlencode(sorted(params.items())) if params else "")
         if url in self.cache:
             return self.cache[url]
         delay = 2.0
@@ -94,12 +100,14 @@ class Client:
                     time.sleep(delay)
                     delay *= 2
                     continue
-                raise NetworkError(f"MusicBrainz ha risposto {e.code}") from e
+                if e.code == 401:
+                    raise NetworkError(f"{self.service}: token non valido (controlla le impostazioni)") from e
+                raise NetworkError(f"{self.service} ha risposto {e.code}") from e
             except (urllib.error.URLError, TimeoutError, OSError) as e:
                 if attempt < 2:
                     time.sleep(delay)
                     continue
-                raise NetworkError("MusicBrainz non raggiungibile: controlla internet") from e
+                raise NetworkError(f"{self.service} non raggiungibile: controlla internet") from e
         self.cache[url] = data
         self._dirty += 1
         if self._dirty >= 20:

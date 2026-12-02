@@ -129,3 +129,44 @@ def test_window_flow(tmp_path, monkeypatch):
         assert len(fetch.urls) == n
     finally:
         app.quit()
+
+
+def test_discogs_fallback_and_settings(tmp_path, monkeypatch):
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_dg import FakeFetch as DgFetch
+    from fake_mb import FakeFetch
+    from test_tags import _wav
+    pytest.importorskip("mutagen")
+    music = tmp_path / "musica"
+    music.mkdir()
+    _wav(music / "01 - DJ Uno - Notte Bianca (Club Mix).wav")
+    monkeypatch.setattr(gui.messagebox, "showinfo", lambda *a, **k: None)
+    monkeypatch.setattr(gui, "data_dir", lambda: str(tmp_path / "dati"))
+    root = tk.Tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        assert app.dg is None
+        monkeypatch.setattr(gui.filedialog, "askdirectory", lambda **k: str(music))
+        app.add_folder()
+        _pump(root, lambda: not app.busy and len(app.rows) == 1)
+        app.search()                                   # solo MusicBrainz: non trovato
+        _pump(root, lambda: not app.busy)
+        row = app.rows[0]
+        assert row.searched and not row.composers and row.level == "rosso"
+        # token nelle impostazioni → Discogs per i brani ancora senza autori
+        app.dg_fetch = dg = DgFetch()
+        w = app.show_settings()
+        app._settings_token.set("  token-di-prova ")
+        app._settings_save()
+        assert app.memory.settings["discogs_token"] == "token-di-prova" and app.dg is not None
+        assert not w.winfo_exists()
+        app.search()
+        _pump(root, lambda: not app.busy)
+        assert row.source == "Discogs" and row.composers == ["Luca Verdi", "Anna Bianchi"]
+        assert row.lyricists == ["Sara Neri"] and row.searched_dg and dg.urls
+        assert app.tree.item(str(id(row)), "values")[5].startswith("Discogs")
+        _shot(root, "finestra_discogs.png")
+    finally:
+        app.quit()

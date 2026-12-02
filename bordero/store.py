@@ -21,7 +21,7 @@ def data_dir():
                         "bordero")
 
 
-SOURCES = ("tag", "MusicBrainz", "a mano", "")
+SOURCES = ("tag", "MusicBrainz", "Discogs", "a mano", "")
 
 
 @dataclass
@@ -42,6 +42,8 @@ class Row:
     has_cover: bool = False
     error: str = ""
     searched: bool = False       # già cercato su MusicBrainz
+    searched_dg: bool = False    # già cercato su Discogs
+    discogs_release: str = ""
     mtime: float = 0.0
     size: int = 0
 

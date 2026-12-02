@@ -8,7 +8,7 @@ import urllib.parse
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, __version__, export, musicbrainz
+from . import APP_NAME, __version__, discogs, export, musicbrainz
 from .store import Memory, Row, data_dir, row_from_tags
 from .tags import read_tags, scan
 from .text import fmt_duration, join_names, split_names
@@ -33,6 +33,9 @@ class App:
         root.minsize(820, 560)
         self.memory = memory or Memory()
         self.client = client or musicbrainz.Client(os.path.join(data_dir(), "musicbrainz_cache.json"))
+        self.dg_fetch = None              # per i test: risposte finte di Discogs
+        self.dg = None
+        self._make_discogs()
         self.rows = []
         self.folders = list(self.memory.settings.get("cartelle", []))
         self.ui_q = queue.Queue()
@@ -90,6 +93,7 @@ class App:
         self.btn_save = ttk.Button(tb, text="💾  Salva lista", command=self.save_list)
         self.btn_save.pack(side="left")
         ttk.Button(tb, text="ⓘ  Info", command=self.show_about).pack(side="right")
+        ttk.Button(tb, text="⚙  Impostazioni", command=self.show_settings).pack(side="right", padx=(0, 6))
 
         opt = ttk.Frame(r, padding=(8, 0, 8, 4))
         opt.pack(fill="x")
@@ -211,14 +215,21 @@ class App:
         self._run(job, "Leggo i brani…")
 
     # ------------------------------------------------------------------ ricerca
+    def _make_discogs(self):
+        tok = self.memory.settings.get("discogs_token", "")
+        self.dg = discogs.Client(tok, os.path.join(data_dir(), "discogs_cache.json"),
+                                 fetch=self.dg_fetch) if tok else None
+
     def _needs(self, row, force=False):
         if force:
             return True
         if row.source == "a mano":
             return False
         if self.v_all.get():
-            return not row.searched
-        return not (row.composers or row.lyricists) and not row.searched
+            return not row.searched or (self.dg is not None and not row.searched_dg)
+        if row.composers or row.lyricists:
+            return False
+        return not row.searched or (self.dg is not None and not row.searched_dg)
 
     def search(self, rows=None, force=False):
         if self.busy:
@@ -234,26 +245,45 @@ class App:
             for i, row in enumerate(todo):
                 if self.cancel.is_set():
                     break
-                self._post("status", f"Cerco su MusicBrainz {i + 1}/{len(todo)}: {row.title}…")
                 try:
-                    res = musicbrainz.lookup(self.client, row.title, row.artist, row.duration,
-                                             row.mb_recording)
+                    res, src = None, "MusicBrainz"
+                    if force or not row.searched:
+                        self._post("status", f"Cerco su MusicBrainz {i + 1}/{len(todo)}: {row.title}…")
+                        res = musicbrainz.lookup(self.client, row.title, row.artist, row.duration,
+                                                 row.mb_recording)
+                        row.searched = True
+                        row.note = res["note"]
+                        row.mb_recording = res["mb_recording"] or row.mb_recording
+                        row.work_title, row.iswc = res["work_title"], res["iswc"]
+                    # riserva: Discogs, se MusicBrainz non ha gli autori e c'è il token
+                    if (res is None or not (res["composers"] or res["lyricists"])) and self.dg \
+                            and (force or not row.searched_dg):
+                        self._post("status", f"Cerco su Discogs {i + 1}/{len(todo)}: {row.title}…")
+                        dg = discogs.lookup(self.dg, row.title, row.artist, row.duration)
+                        row.searched_dg = True
+                        row.discogs_release = dg["discogs_release"] or row.discogs_release
+                        if dg["composers"] or dg["lyricists"]:
+                            res, src = dg, "Discogs"
+                            row.note = dg["note"]
+                            row.work_title = row.work_title or dg["work_title"]
+                        elif res is not None:
+                            row.note = res["note"] + " · " + dg["note"]
+                        else:
+                            row.note = dg["note"]
                 except musicbrainz.NetworkError as e:
                     self._post("status", str(e))
                     break
-                row.searched = True
-                row.note = res["note"]
-                row.mb_recording = res["mb_recording"] or row.mb_recording
-                row.work_title, row.iswc = res["work_title"], res["iswc"]
-                if res["composers"] or res["lyricists"]:
+                if res is not None and (res["composers"] or res["lyricists"]):
                     if row.source != "tag" or force or self.v_all.get():
                         row.composers, row.lyricists = res["composers"], res["lyricists"]
-                        row.source, row.confidence = "MusicBrainz", res["confidence"]
+                        row.source, row.confidence = src, res["confidence"]
                     found += 1
                 self.memory.put(row)
                 self._post("update", row)
                 self._post("progress", i + 1, len(todo))
             self.client.save()
+            if self.dg:
+                self.dg.save()
             return f"Ricerca finita: autori trovati per {found} brani su {len(todo)}"
         self._run(job, "Cerco gli autori…")
 
@@ -321,7 +351,7 @@ class App:
 
     # ------------------------------------------------------------------ lista
     def _values(self, i, r):
-        src = r.source + (f" {r.confidence:.0%}" if r.source == "MusicBrainz" else "")
+        src = r.source + (f" {r.confidence:.0%}" if r.source in ("MusicBrainz", "Discogs") else "")
         return (i, r.title, r.authors or ("—" if r.searched else ""), r.artist,
                 fmt_duration(r.duration), src)
 
@@ -438,12 +468,48 @@ class App:
         self.v_status.set(f"Lista salvata: {path}" +
                           (f" · {red} brani senza autori, da completare" if red else ""))
 
+    def show_settings(self):
+        """Token di Discogs (facoltativo): senza, si usa solo MusicBrainz."""
+        w = tk.Toplevel(self.root)
+        w.title("Impostazioni")
+        w.configure(bg=C["bg"])
+        w.transient(self.root)
+        f = ttk.Frame(w, padding=16)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="Token di Discogs (facoltativo)", font=F_BOLD).pack(anchor="w")
+        ttk.Label(f, text="Serve per cercare gli autori su Discogs quando MusicBrainz non li ha, e "
+                          "per le copertine da Discogs.\nSi crea gratis: discogs.com → Impostazioni "
+                          "→ Sviluppatori → «Generate new token».", style="Dim.TLabel",
+                  justify="left").pack(anchor="w", pady=(2, 8))
+        tok = tk.StringVar(value=self.memory.settings.get("discogs_token", ""))
+        e = ttk.Entry(f, textvariable=tok, width=52)
+        e.pack(fill="x")
+        row = ttk.Frame(f)
+        row.pack(fill="x", pady=(12, 0))
+        ttk.Button(row, text="Apri la pagina dei token", command=lambda: webbrowser.open(
+            discogs.TOKEN_PAGE)).pack(side="left")
+
+        def save():
+            self.memory.settings["discogs_token"] = tok.get().strip()
+            self.memory.save()
+            self._make_discogs()
+            self.v_status.set("Discogs attivo: «Cerca autori» lo userà per i brani ancora senza "
+                              "autori." if self.dg else "Discogs non attivo (nessun token).")
+            w.destroy()
+        ttk.Button(row, text="Salva", style="Accent.TButton", command=save).pack(side="right")
+        ttk.Button(row, text="Annulla", command=w.destroy).pack(side="right", padx=(0, 6))
+        self._settings_win = w
+        self._settings_save = save
+        self._settings_token = tok
+        return w
+
     def show_about(self):
         messagebox.showinfo(
             f"Info su {APP_NAME}",
             f"{APP_NAME} {__version__}\n\nLegge i brani delle cartelle scelte e prepara l'elenco "
-            "con titoli e autori per il programma musicale (borderò).\n\nAutori: dai tag dei file e "
-            "da MusicBrainz (dati aperti, musicbrainz.org). I file audio non vengono modificati.\n"
+            "con titoli e autori per il programma musicale (borderò).\n\nAutori: dai tag dei file, "
+            "da MusicBrainz (dati aperti, musicbrainz.org) e, con il token, da Discogs.\n"
+            "Dati e immagini di Discogs: discogs.com. I file audio non vengono modificati.\n"
             "Controlla sempre gli autori sul repertorio SIAE prima della consegna.\n\n"
             "Realizzato da AudioLab")
 
