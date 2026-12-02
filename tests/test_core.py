@@ -96,7 +96,7 @@ def test_rate_limit_waits_between_requests():
     c = musicbrainz.Client(None, fetch=fetch, interval=0.3)
     t0 = time.monotonic()
     musicbrainz.lookup(c, "Nel blu dipinto di blu", "Domenico Modugno", 211)   # 2 richieste
-    assert time.monotonic() - t0 >= 0.3
+    assert time.monotonic() - t0 >= 0.25        # orologio di Windows: ±16 ms
 
 
 def test_503_is_retried(monkeypatch):
