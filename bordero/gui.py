@@ -13,7 +13,9 @@ from .store import Memory, Row, data_dir, row_from_tags
 from .tags import read_tags, scan
 from .text import fmt_duration, join_names, split_names
 
-SIAE_URL = "https://www.siae.it/"
+# archivio delle opere SIAE: la ricerca si fa a mano (il sito non permette ricerche
+# automatiche), l'app copia il titolo da incollare
+SIAE_URL = "https://servizionline.siae.it/it/archivioOpere"
 MB_URL = "https://musicbrainz.org/recording/"
 
 C = dict(bg="#1e2128", panel="#272b33", field="#2f343e", fg="#e6e6e6", dim="#9aa3b2",
@@ -494,15 +496,20 @@ class App:
                             urllib.parse.quote(q))
 
     def check_siae(self):
-        """Il repertorio SIAE non si può leggere in automatico: si apre il sito e si copia
-        il titolo da incollare nella ricerca delle opere."""
+        """Il repertorio SIAE non si può leggere in automatico: si apre l'Archivio Opere e si
+        copia il titolo pulito (senza «Radio Edit», «feat.»…) da incollare nella ricerca."""
+        from .text import clean_title
         sel = self._selected_rows()
-        if len(sel) == 1:
-            r = sel[0]
-            self.root.clipboard_clear()
-            self.root.clipboard_append(r.work_title or r.title)
-            self.v_status.set(f"Titolo «{r.work_title or r.title}» copiato: incollalo nella ricerca "
-                              "delle opere del sito SIAE.")
+        if len(sel) != 1:
+            messagebox.showinfo("Controlla su SIAE", "Seleziona prima un brano nella lista: copio il "
+                                "titolo e apro l'Archivio Opere della SIAE, dove incollarlo.")
+            return
+        r = sel[0]
+        t = clean_title(r.work_title or r.title)
+        self.root.clipboard_clear()
+        self.root.clipboard_append(t)
+        self.v_status.set(f"Titolo «{t}» copiato. Nell'Archivio Opere SIAE incollalo nel campo Titolo "
+                          "(Ctrl+V), poi riporta qui gli autori che trovi e premi Applica.")
         webbrowser.open(SIAE_URL)
 
     # ------------------------------------------------------------------ salvataggio

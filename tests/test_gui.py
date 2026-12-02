@@ -115,6 +115,13 @@ def test_window_flow(tmp_path, monkeypatch):
         assert app.rows[1].source == "a mano" and app.rows[1].level == "verde"
         app.check_siae()
         assert root.clipboard_get() == "Senza titolo" and opened[-1] == gui.SIAE_URL
+        assert "archivioOpere" in gui.SIAE_URL
+        app.tree.selection_set(str(id(app.rows[0])))       # Get Lucky (Radio Edit)
+        root.update()
+        app.check_siae()
+        assert root.clipboard_get() == "Get Lucky"           # titolo pulito per la ricerca
+        app.tree.selection_set(str(id(app.rows[1])))
+        root.update()
         _shot(root, "finestra_correzione.png")
         for ext in (".xlsx", ".csv", ".pdf", ".txt"):
             out = str(tmp_path / ("lista" + ext))
