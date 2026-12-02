@@ -22,6 +22,18 @@ def _display():
 pytestmark = pytest.mark.skipif(not _display(), reason="serve uno schermo (xvfb)")
 
 
+def _tk():
+    """Nuova finestra Tk. Sui computer Windows di GitHub Tk a volte non riesce a leggere
+    i suoi file di sistema (accesso momentaneamente bloccato): si riprova."""
+    for attempt in range(5):
+        try:
+            return tk.Tk()
+        except tk.TclError:
+            if attempt == 4:
+                raise
+            time.sleep(1.0 + attempt)
+
+
 def _pump(root, cond, timeout=20):
     t0 = time.time()
     while time.time() - t0 < timeout:
@@ -73,7 +85,7 @@ def test_window_flow(tmp_path, monkeypatch):
     opened = []
     monkeypatch.setattr(gui.webbrowser, "open", lambda u: opened.append(u))
 
-    root = tk.Tk()
+    root = _tk()
     fetch = FakeFetch()
     app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
                   client=musicbrainz.Client(None, fetch=fetch, interval=0))
@@ -117,7 +129,7 @@ def test_window_flow(tmp_path, monkeypatch):
         app.quit()
     # al riavvio: cartella, ricerche e correzioni ricordate, nessuna nuova richiesta
     n = len(fetch.urls)
-    root = tk.Tk()
+    root = _tk()
     app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
                   client=musicbrainz.Client(None, fetch=fetch, interval=0))
     try:
@@ -143,7 +155,7 @@ def test_discogs_fallback_and_settings(tmp_path, monkeypatch):
     _wav(music / "01 - DJ Uno - Notte Bianca (Club Mix).wav")
     monkeypatch.setattr(gui.messagebox, "showinfo", lambda *a, **k: None)
     monkeypatch.setattr(gui, "data_dir", lambda: str(tmp_path / "dati"))
-    root = tk.Tk()
+    root = _tk()
     app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
                   client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
     try:
@@ -186,7 +198,7 @@ def test_covers_button(tmp_path, monkeypatch):
     monkeypatch.setattr(gui.messagebox, "askyesno", lambda *a, **k: True)
     monkeypatch.setattr(gui, "data_dir", lambda: str(tmp_path / "dati"))
     monkeypatch.setattr(covers, "fetch_image", lambda url, headers=None: JPEG if "rel-ram" in url else None)
-    root = tk.Tk()
+    root = _tk()
     app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
                   client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
     try:
