@@ -22,7 +22,7 @@ from . import __version__
 from .text import clean_title, main_artist, similarity
 
 API = "https://musicbrainz.org/ws/2/"
-USER_AGENT = f"Bordero/{__version__} ( https://github.com/paolopapinutto-rgb/BeatGridApp )"
+USER_AGENT = f"Bordero/{__version__} ( https://github.com/paolopapinutto-rgb/Bordero )"
 MIN_INTERVAL = 1.1          # secondi tra due richieste (MusicBrainz: max 1 al secondo)
 
 COMPOSER_TYPES = {"composer", "writer"}        # «writer» = autore di musica e testo
