@@ -8,7 +8,7 @@ import urllib.parse
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, __version__, discogs, export, musicbrainz
+from . import APP_NAME, __version__, covers, discogs, export, musicbrainz
 from .store import Memory, Row, data_dir, row_from_tags
 from .tags import read_tags, scan
 from .text import fmt_duration, join_names, split_names
@@ -89,6 +89,8 @@ class App:
         self.btn_stop.pack(side="left", padx=(6, 0))
         self.btn_stop.state(["disabled"])
         ttk.Button(tb, text="Controlla su SIAE", command=self.check_siae).pack(side="left", padx=(6, 0))
+        self.btn_covers = ttk.Button(tb, text="🖼  Copertine", command=self.add_covers)
+        self.btn_covers.pack(side="left", padx=(6, 0))
         ttk.Separator(tb, orient="vertical").pack(side="left", fill="y", padx=10)
         self.btn_save = ttk.Button(tb, text="💾  Salva lista", command=self.save_list)
         self.btn_save.pack(side="left")
@@ -107,12 +109,12 @@ class App:
 
         mid = ttk.Frame(r, padding=(8, 4, 8, 4))
         mid.pack(fill="both", expand=True)
-        cols = ("n", "title", "authors", "artist", "dur", "source")
+        cols = ("n", "title", "authors", "artist", "dur", "source", "cover")
         self.tree = ttk.Treeview(mid, columns=cols, show="headings", selectmode="extended")
         heads = [("n", "N.", 44, "e"), ("title", "Titolo", 260, "w"),
                  ("authors", "Autori (compositori e testo)", 270, "w"),
                  ("artist", "Artista", 190, "w"), ("dur", "Durata", 60, "e"),
-                 ("source", "Fonte", 110, "w")]
+                 ("source", "Fonte", 110, "w"), ("cover", "Cop.", 44, "center")]
         for c, t, w, a in heads:
             self.tree.heading(c, text=t)
             self.tree.column(c, width=w, anchor=a, stretch=c in ("title", "authors", "artist"))
@@ -287,6 +289,64 @@ class App:
             return f"Ricerca finita: autori trovati per {found} brani su {len(todo)}"
         self._run(job, "Cerco gli autori…")
 
+    def add_covers(self):
+        """Copertine nei tag, solo per i brani che non ce l'hanno."""
+        if self.busy:
+            return
+        todo = [r for r in self.rows if not r.has_cover and not r.error
+                and r.path.lower().endswith(covers.SUPPORTED)]
+        if not todo:
+            self.v_status.set("Tutti i brani hanno già la copertina." + self._summary())
+            return
+        if not messagebox.askyesno(
+                "Copertine", f"Aggiungo la copertina ai {len(todo)} brani che non ce l'hanno?\n\n"
+                "Le copertine già presenti non vengono toccate. Nei file cambiano solo i tag, "
+                "non il suono. Per trovarla il brano deve essere riconosciuto (MusicBrainz o "
+                "Discogs): se serve, prima lo cerco."):
+            return
+
+        def job():
+            added, missing = 0, []
+            self._post("progress", 0, len(todo))
+            for i, row in enumerate(todo):
+                if self.cancel.is_set():
+                    break
+                self._post("status", f"Copertina {i + 1}/{len(todo)}: {row.title}…")
+                try:
+                    if not row.mb_recording and not row.searched:
+                        res = musicbrainz.lookup(self.client, row.title, row.artist, row.duration)
+                        row.searched = True
+                        row.mb_recording = res["mb_recording"]
+                    if not row.mb_recording and self.dg and not row.discogs_release and not row.searched_dg:
+                        dg = discogs.lookup(self.dg, row.title, row.artist, row.duration)
+                        row.searched_dg = True
+                        row.discogs_release = dg["discogs_release"]
+                    data, why = covers.find_cover(row, self.client, self.dg)
+                    if data and covers.write_cover(row.path, data):
+                        row.has_cover = True
+                        added += 1
+                        try:
+                            st = os.stat(row.path)
+                            row.mtime, row.size = st.st_mtime, st.st_size
+                        except OSError:
+                            pass
+                    elif data:
+                        row.has_cover = covers.has_cover(row.path)
+                    else:
+                        missing.append(row.title)
+                except musicbrainz.NetworkError as e:
+                    self._post("status", str(e))
+                    break
+                except Exception as e:  # noqa: BLE001  un file non scrivibile non ferma gli altri
+                    row.note = f"copertina non scritta ({type(e).__name__})"
+                self.memory.put(row)
+                self._post("update", row)
+                self._post("progress", i + 1, len(todo))
+            self.client.save()
+            return f"Copertine aggiunte: {added} su {len(todo)}" + \
+                (f" (non trovate: {len(missing)})" if missing else "")
+        self._run(job, "Cerco le copertine…")
+
     def research_selected(self):
         rows = self._selected_rows()
         if rows:
@@ -301,7 +361,7 @@ class App:
         self.busy = True
         self.cancel.clear()
         self.v_status.set(msg)
-        for b in (self.btn_search, self.btn_save):
+        for b in (self.btn_search, self.btn_save, self.btn_covers):
             b.state(["disabled"])
         self.btn_stop.state(["!disabled"])
 
@@ -332,7 +392,7 @@ class App:
                     self.pb.configure(maximum=max(1, msg[2]), value=msg[1])
                 elif kind == "done":
                     self.busy = False
-                    for b in (self.btn_search, self.btn_save):
+                    for b in (self.btn_search, self.btn_save, self.btn_covers):
                         b.state(["!disabled"])
                     self.btn_stop.state(["disabled"])
                     self.memory.save()
@@ -353,7 +413,7 @@ class App:
     def _values(self, i, r):
         src = r.source + (f" {r.confidence:.0%}" if r.source in ("MusicBrainz", "Discogs") else "")
         return (i, r.title, r.authors or ("—" if r.searched else ""), r.artist,
-                fmt_duration(r.duration), src)
+                fmt_duration(r.duration), src, "✓" if r.has_cover else "")
 
     def _insert(self, r):
         tag = "errore" if r.error and not r.title else r.level

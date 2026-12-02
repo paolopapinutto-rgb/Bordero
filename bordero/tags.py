@@ -101,6 +101,9 @@ def read_tags(path):
             elif tags is not None:
                 _vorbis(tags, info)
             pics = getattr(f, "pictures", None)       # FLAC
+            if tags is not None and hasattr(tags, "keys") and any(
+                    str(k).upper().startswith("APIC") for k in tags.keys()):
+                info["has_cover"] = True
             if pics:
                 info["has_cover"] = True
             if tags is not None and not info["has_cover"]:

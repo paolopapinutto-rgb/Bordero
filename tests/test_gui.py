@@ -170,3 +170,41 @@ def test_discogs_fallback_and_settings(tmp_path, monkeypatch):
         _shot(root, "finestra_discogs.png")
     finally:
         app.quit()
+
+
+def test_covers_button(tmp_path, monkeypatch):
+    from bordero import covers, gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    from test_covers import JPEG
+    from test_tags import _wav
+    pytest.importorskip("mutagen")
+    music = tmp_path / "musica"
+    music.mkdir()
+    a = _wav(music / "01 - Daft Punk - Get Lucky.wav")
+    b = _wav(music / "02 - Nessuno - Brano ignoto.wav")
+    monkeypatch.setattr(gui.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(gui, "data_dir", lambda: str(tmp_path / "dati"))
+    monkeypatch.setattr(covers, "fetch_image", lambda url, headers=None: JPEG if "rel-ram" in url else None)
+    root = tk.Tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        monkeypatch.setattr(gui.filedialog, "askdirectory", lambda **k: str(music))
+        app.add_folder()
+        _pump(root, lambda: not app.busy and len(app.rows) == 2)
+        b_before = open(b, "rb").read()
+        app.add_covers()
+        _pump(root, lambda: not app.busy)
+        lucky, ignoto = app.rows
+        assert lucky.has_cover and covers.has_cover(str(a))
+        assert app.tree.item(str(id(lucky)), "values")[6] == "✓"
+        assert not ignoto.has_cover and open(b, "rb").read() == b_before   # non trovata: intatto
+        assert "Copertine aggiunte: 1 su 2" in app.v_status.get()
+        # il file è cambiato (solo i tag): la memoria lo ritrova lo stesso
+        assert app.memory.get(str(a)).has_cover
+        app.add_covers()                      # niente da rifare per il brano che ce l'ha
+        _pump(root, lambda: not app.busy)
+        assert open(a, "rb").read().count(JPEG) == 1
+    finally:
+        app.quit()

@@ -16,6 +16,8 @@ def _artist(name):
 RECORDINGS = {
     "rec-lucky": {
         "id": "rec-lucky", "title": "Get Lucky", "length": 369000, "artist-credit": DAFT,
+        "releases": [{"id": "rel-bootleg", "status": "Bootleg", "date": "2013"},
+                     {"id": "rel-ram", "status": "Official", "date": "2013-05-17"}],
         "relations": [{"type": "performance", "target-type": "work", "direction": "forward",
                        "work": {"id": "w-lucky", "title": "Get Lucky", "iswc": None,
                                 "iswcs": ["T-912.010.736-5"],

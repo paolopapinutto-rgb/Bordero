@@ -1,0 +1,79 @@
+"""Copertine: ricerca (risposte finte) e scrittura nei tag solo dove mancano."""
+import os
+import subprocess
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
+from bordero import covers, discogs, musicbrainz  # noqa: E402
+from bordero.store import Row  # noqa: E402
+from fake_dg import FakeFetch as DgFetch  # noqa: E402
+from fake_mb import FakeFetch  # noqa: E402
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00\x10JFIF" + bytes(range(256)) * 4
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 300
+
+
+def test_find_cover_prefers_official_release():
+    asked = []
+
+    def fetch(url, headers=None):
+        asked.append(url)
+        return JPEG if "rel-ram" in url else None
+    c = musicbrainz.Client(None, fetch=FakeFetch(), interval=0)
+    data, src = covers.find_cover(Row(path="x.mp3", mb_recording="rec-lucky"), c, None, fetch)
+    assert data == JPEG and src == "Cover Art Archive"
+    assert asked[0].endswith("/rel-ram/front-500")          # prima l'uscita ufficiale
+
+
+def test_find_cover_from_discogs_with_token():
+    got = {}
+
+    def fetch(url, headers=None):
+        got["url"], got["h"] = url, headers
+        return JPEG
+    dg = discogs.Client("tok", None, fetch=DgFetch(), interval=0)
+    data, src = covers.find_cover(Row(path="x.mp3", discogs_release="101"), None, dg, fetch)
+    assert src == "Discogs" and got["url"].endswith("101.jpg")
+    assert got["h"]["Authorization"] == "Discogs token=tok"
+
+
+def test_find_cover_needs_recognised_track():
+    data, why = covers.find_cover(Row(path="x.mp3"), None, None, lambda *a: JPEG)
+    assert data is None and "riconosciuto" in why
+
+
+def test_write_cover_wav_only_once(tmp_path):
+    pytest.importorskip("mutagen")
+    from test_tags import _wav
+    p = str(_wav(tmp_path / "a.wav"))
+    assert covers.write_cover(p, JPEG) is True
+    assert covers.has_cover(p)
+    before = open(p, "rb").read()
+    assert covers.write_cover(p, PNG) is False              # c'è già: non si tocca
+    assert open(p, "rb").read() == before
+    from mutagen.wave import WAVE
+    assert WAVE(p).tags.getall("APIC")[0].data == JPEG
+
+
+@pytest.mark.parametrize("ext,args", [(".mp3", ["-c:a", "libmp3lame"]), (".flac", ["-c:a", "flac"]),
+                                      (".m4a", ["-c:a", "aac"]), (".ogg", ["-c:a", "libvorbis"])])
+def test_write_cover_formats(tmp_path, ext, args):
+    mutagen = pytest.importorskip("mutagen")
+    from test_tags import _ffmpeg, _wav
+    ff = _ffmpeg()
+    if not ff:
+        pytest.skip("serve ffmpeg")
+    src = _wav(tmp_path / "s.wav")
+    out = str(tmp_path / ("b" + ext))
+    r = subprocess.run([ff, "-v", "error", "-y", "-i", str(src), *args, out], capture_output=True)
+    if r.returncode != 0:
+        pytest.skip("codifica non disponibile: " + ext)
+    assert not covers.has_cover(out)
+    assert covers.write_cover(out, JPEG) is True
+    assert covers.has_cover(out)
+    assert covers.write_cover(out, JPEG) is False
+    f = mutagen.File(out)
+    assert abs(f.info.length - 2.0) < 0.2                   # il suono è rimasto
