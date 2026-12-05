@@ -134,12 +134,16 @@ def test_window_flow(tmp_path, monkeypatch):
         assert len(app.rows) == 2 and len(os.listdir(music)) == 3
     finally:
         app.quit()
-    # al riavvio: cartella, ricerche e correzioni ricordate, nessuna nuova richiesta
+    # al riavvio la lista è vuota; riaprendo la cartella ricerche e correzioni sono
+    # ricordate, nessuna nuova richiesta
     n = len(fetch.urls)
     root = _tk()
     app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
                   client=musicbrainz.Client(None, fetch=fetch, interval=0))
     try:
+        root.update()
+        assert app.rows == []
+        app.open_folder()
         _pump(root, lambda: not app.busy and len(app.rows) == 3)
         man = [r for r in app.rows if r.source == "a mano"]
         assert man and man[0].composers == ["Mario Rossi", "Luigi Bianchi"]
