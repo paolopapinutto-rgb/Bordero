@@ -39,7 +39,10 @@ class App:
         self.dg = None
         self._make_discogs()
         self.rows = []
-        self.folders = list(self.memory.settings.get("cartelle", []))
+        # all'avvio la lista è vuota; «Apri cartella» parte dall'ultima cartella usata
+        self.folders = []
+        old = self.memory.settings.get("cartelle", [])
+        self.last_dir = self.memory.settings.get("ultima_cartella", "") or (old[-1] if old else "")
         self.ui_q = queue.Queue()
         self.cancel = threading.Event()
         self.busy = False
@@ -47,8 +50,6 @@ class App:
         self._build()
         root.protocol("WM_DELETE_WINDOW", self.quit)
         root.after(80, self._tick)
-        if self.folders:
-            root.after(200, lambda: self.load_folders(self.folders))
 
     # ------------------------------------------------------------------ aspetto
     def _style(self):
@@ -76,53 +77,64 @@ class App:
                      relief="flat")
         st.map("Treeview", background=[("selected", C["sel"])], foreground=[("selected", "#ffffff")])
         st.configure("TProgressbar", background=C["accent"], troughcolor=C["panel"])
+        st.configure("TMenubutton", background=C["bg"], foreground=C["fg"], padding=(10, 5),
+                     arrowcolor=C["dim"])
+        st.map("TMenubutton", background=[("active", C["btn"])])
+
+    SEARCH_TEXT = "2   🔍  Cerca autori"
+    STOP_TEXT = "■  Ferma"
 
     def _build(self):
         r = self.root
-        tb = ttk.Frame(r, padding=(8, 8, 8, 4))
+        # i tre passi, in ordine: apri, cerca, salva; il resto sta nel menu «Altro»
+        tb = ttk.Frame(r, padding=(8, 8, 8, 6))
         tb.pack(fill="x")
-        ttk.Button(tb, text="📁  Aggiungi cartella", style="Accent.TButton",
-                   command=self.add_folder).pack(side="left")
-        ttk.Button(tb, text="Svuota", command=self.clear).pack(side="left", padx=(6, 0))
-        ttk.Separator(tb, orient="vertical").pack(side="left", fill="y", padx=10)
-        self.btn_covers = ttk.Button(tb, text="🖼  Copertine", command=self.add_covers)
-        self.btn_covers.pack(side="left")
-        ttk.Separator(tb, orient="vertical").pack(side="left", fill="y", padx=10)
-        self.btn_save = ttk.Button(tb, text="💾  Salva lista", command=self.save_list)
-        self.btn_save.pack(side="left")
-        ttk.Button(tb, text="ⓘ  Info", command=self.show_about).pack(side="right")
-        ttk.Button(tb, text="⚙  Impostazioni", command=self.show_settings).pack(side="right", padx=(0, 6))
+        ttk.Button(tb, text="1   📁  Apri cartella", style="Accent.TButton",
+                   command=self.open_folder).pack(side="left")
+        self.btn_search = ttk.Button(tb, text=self.SEARCH_TEXT, command=self._search_or_stop)
+        self.btn_search.pack(side="left", padx=(8, 0))
+        self.btn_save = ttk.Button(tb, text="3   💾  Salva lista", command=self.save_list)
+        self.btn_save.pack(side="left", padx=(8, 0))
 
-        # tutti i pulsanti di ricerca insieme, su una riga loro
-        sr = ttk.Frame(r, padding=(8, 0, 8, 6))
-        sr.pack(fill="x")
-        ttk.Label(sr, text="Ricerca autori:", style="Dim.TLabel").pack(side="left", padx=(0, 8))
-        self.btn_search = ttk.Button(sr, text="🔍  Cerca autori", command=self.search)
-        self.btn_search.pack(side="left")
-        self.btn_research = ttk.Button(sr, text="↻  Cerca di nuovo i selezionati",
-                                       command=self.research_selected)
-        self.btn_research.pack(side="left", padx=(6, 0))
-        self.btn_stop = ttk.Button(sr, text="■  Ferma", command=self.stop)
-        self.btn_stop.pack(side="left", padx=(6, 0))
-        self.btn_stop.state(["disabled"])
-        ttk.Separator(sr, orient="vertical").pack(side="left", fill="y", padx=10)
-        ttk.Label(sr, text="Controlla su:", style="Dim.TLabel").pack(side="left", padx=(0, 8))
-        ttk.Button(sr, text="SIAE", command=self.check_siae).pack(side="left")
-        self.btn_mb = ttk.Button(sr, text="MusicBrainz", command=self.open_mb)
-        self.btn_mb.pack(side="left", padx=(6, 0))
-        self.btn_dg = ttk.Button(sr, text="Discogs", command=self.open_discogs)
-        self.btn_dg.pack(side="left", padx=(6, 0))
-        self.v_dg = tk.StringVar()
-        ttk.Label(sr, textvariable=self.v_dg, style="Dim.TLabel").pack(side="left", padx=(10, 0))
-        self._update_dg_label()
-
-        opt = ttk.Frame(r, padding=(8, 0, 8, 4))
-        opt.pack(fill="x")
         self.v_sub = tk.BooleanVar(value=self.memory.settings.get("sottocartelle", True))
         self.v_all = tk.BooleanVar(value=self.memory.settings.get("cerca_tutti", False))
-        ttk.Checkbutton(opt, text="Anche le sottocartelle", variable=self.v_sub).pack(side="left")
-        ttk.Checkbutton(opt, text="Cerca anche i brani che hanno già gli autori nei tag",
-                        variable=self.v_all).pack(side="left", padx=(14, 0))
+        self.v_dg = tk.StringVar()
+        more = ttk.Menubutton(tb, text="⋯  Altro")
+        more.pack(side="right")
+        m = tk.Menu(more, tearoff=False, bg=C["panel"], fg=C["fg"], activebackground=C["sel"],
+                    activeforeground="#ffffff", selectcolor=C["fg"], disabledforeground=C["dim"],
+                    font=F)
+        self._busy_items = []          # voci spente mentre l'app lavora
+
+        def item(label, cmd, busy_off=True):
+            m.add_command(label=label, command=cmd)
+            if busy_off:
+                self._busy_items.append(m.index("end"))
+        item("📁  Aggiungi un'altra cartella…", self.add_folder)
+        item("Svuota la lista", self.clear)
+        m.add_separator()
+        item("🖼  Copertine…", self.add_covers)
+        item("↻  Cerca di nuovo i selezionati", self.research_selected)
+        m.add_separator()
+        m.add_checkbutton(label="Anche le sottocartelle", variable=self.v_sub)
+        m.add_checkbutton(label="Cerca anche i brani che hanno già gli autori nei tag",
+                          variable=self.v_all)
+        m.add_separator()
+        item("⚙  Impostazioni", self.show_settings, busy_off=False)
+        self._dg_item = m.index("end")
+        item("ⓘ  Info", self.show_about, busy_off=False)
+        more["menu"] = m
+        self.menu = m
+        self._update_dg_label()
+
+        # controllo sui siti (da spostare nel riquadro del brano al passo 2)
+        sr = ttk.Frame(r, padding=(8, 0, 8, 6))
+        sr.pack(fill="x")
+        ttk.Label(sr, text="Non trovato? Controlla su:", style="Dim.TLabel").pack(side="left", padx=(0, 8))
+        ttk.Button(sr, text="SIAE", command=self.check_siae).pack(side="left")
+        ttk.Button(sr, text="MusicBrainz", command=self.open_mb).pack(side="left", padx=(6, 0))
+        ttk.Button(sr, text="Discogs", command=self.open_discogs).pack(side="left", padx=(6, 0))
+
         self.v_folders = tk.StringVar()
         ttk.Label(r, textvariable=self.v_folders, style="Dim.TLabel", padding=(10, 0)).pack(fill="x")
 
@@ -172,7 +184,7 @@ class App:
 
         bot = ttk.Frame(r, padding=(8, 6, 8, 8))
         bot.pack(fill="x")
-        self.v_status = tk.StringVar(value="Aggiungi una cartella con i brani per iniziare.")
+        self.v_status = tk.StringVar(value="Premi «1 Apri cartella» per iniziare.")
         ttk.Label(bot, textvariable=self.v_status).pack(side="left", fill="x", expand=True)
         self.pb = ttk.Progressbar(bot, length=220, mode="determinate")
         self.pb.pack(side="right")
@@ -189,8 +201,30 @@ class App:
         self.v_folders.set("Cartelle: " + ("nessuna" if not n else
                                            "; ".join(self.folders[:3]) + (f" e altre {n - 3}" if n > 3 else "")))
 
+    def _ask_folder(self):
+        start = self.last_dir if self.last_dir and os.path.isdir(self.last_dir) else os.path.expanduser("~")
+        d = filedialog.askdirectory(title="Scegli la cartella con i brani", initialdir=start)
+        if d:
+            self.last_dir = d
+        return d
+
+    def open_folder(self):
+        """«Apri cartella»: la lista riparte da zero con i brani della cartella scelta."""
+        if self.busy:
+            return
+        d = self._ask_folder()
+        if not d:
+            return
+        self.clear()
+        self.folders = [d]
+        self._update_folders()
+        self.load_folders([d])
+
     def add_folder(self):
-        d = filedialog.askdirectory(title="Scegli la cartella con i brani")
+        """Dal menu «Altro»: aggiunge i brani di un'altra cartella a quelli già in lista."""
+        if self.busy:
+            return
+        d = self._ask_folder()
         if not d:
             return
         if d not in self.folders:
@@ -242,6 +276,9 @@ class App:
     def _update_dg_label(self):
         self.v_dg.set("Discogs attivo" if self.dg else
                       "Discogs spento: aggiungi il token in ⚙ Impostazioni")
+        if hasattr(self, "menu"):
+            self.menu.entryconfigure(self._dg_item, label="⚙  Impostazioni (Discogs " +
+                                     ("attivo)" if self.dg else "spento)"))
 
     def _needs(self, row, force=False):
         if force:
@@ -376,19 +413,32 @@ class App:
         rows = self._selected_rows()
         if rows:
             self.search(rows, force=True)
+        else:
+            messagebox.showinfo("Cerca di nuovo", "Seleziona prima uno o più brani nella lista.")
+
+    def _search_or_stop(self):
+        """Lo stesso pulsante cerca e, mentre l'app lavora, ferma."""
+        if self.busy:
+            self.stop()
+        else:
+            self.search()
 
     def stop(self):
         self.cancel.set()
         self.v_status.set("Mi fermo…")
+
+    def _set_busy_ui(self, busy):
+        self.btn_search.configure(text=self.STOP_TEXT if busy else self.SEARCH_TEXT)
+        self.btn_save.state(["disabled" if busy else "!disabled"])
+        for i in self._busy_items:
+            self.menu.entryconfigure(i, state="disabled" if busy else "normal")
 
     # ------------------------------------------------------------------ lavoro in background
     def _run(self, job, msg):
         self.busy = True
         self.cancel.clear()
         self.v_status.set(msg)
-        for b in (self.btn_search, self.btn_research, self.btn_save, self.btn_covers):
-            b.state(["disabled"])
-        self.btn_stop.state(["!disabled"])
+        self._set_busy_ui(True)
 
         def worker():
             try:
@@ -417,9 +467,7 @@ class App:
                     self.pb.configure(maximum=max(1, msg[2]), value=msg[1])
                 elif kind == "done":
                     self.busy = False
-                    for b in (self.btn_search, self.btn_research, self.btn_save, self.btn_covers):
-                        b.state(["!disabled"])
-                    self.btn_stop.state(["disabled"])
+                    self._set_busy_ui(False)
                     self.memory.save()
                     self.v_status.set(msg[1] + self._summary())
         except queue.Empty:
@@ -556,7 +604,7 @@ class App:
         if self.busy:
             return
         if not self.rows:
-            messagebox.showinfo(APP_NAME, "La lista è vuota: aggiungi prima una cartella.")
+            messagebox.showinfo(APP_NAME, "La lista è vuota: premi prima «1 Apri cartella».")
             return
         path = filedialog.asksaveasfilename(
             title="Salva la lista dei brani", defaultextension=".xlsx",
@@ -626,8 +674,9 @@ class App:
 
     def quit(self):
         self.cancel.set()
-        self.memory.settings.update(cartelle=self.folders, sottocartelle=bool(self.v_sub.get()),
+        self.memory.settings.update(ultima_cartella=self.last_dir, sottocartelle=bool(self.v_sub.get()),
                                     cerca_tutti=bool(self.v_all.get()))
+        self.memory.settings.pop("cartelle", None)
         self.memory.save()
         self.client.save()
         self.root.destroy()

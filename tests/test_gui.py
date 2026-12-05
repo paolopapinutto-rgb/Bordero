@@ -235,3 +235,55 @@ def test_covers_button(tmp_path, monkeypatch):
         assert open(a, "rb").read().count(JPEG) == 1
     finally:
         app.quit()
+
+
+def test_open_folder_and_start_empty(tmp_path, monkeypatch):
+    """«Apri cartella» sostituisce la lista; alla riapertura la lista è vuota ma la
+    finestra di scelta parte dall'ultima cartella usata."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    from test_tags import _wav
+    pytest.importorskip("mutagen")
+    a, b = tmp_path / "serata1", tmp_path / "serata2"
+    a.mkdir()
+    b.mkdir()
+    _wav(a / "01 - Daft Punk - Get Lucky.wav")
+    _wav(a / "02 - Nessuno - Brano ignoto.wav")
+    _wav(b / "01 - Wax - Ball and Chain.wav")
+    mem = str(tmp_path / "mem.json")
+    asked = []
+
+    def pick(folder):
+        def ask(**k):
+            asked.append(k.get("initialdir"))
+            return str(folder)
+        return ask
+
+    root = _tk()
+    app = gui.App(root, memory=Memory(mem), client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        monkeypatch.setattr(gui.filedialog, "askdirectory", pick(a))
+        app.open_folder()
+        _pump(root, lambda: not app.busy and len(app.rows) == 2)
+        monkeypatch.setattr(gui.filedialog, "askdirectory", pick(b))
+        app.open_folder()                                   # sostituisce, non aggiunge
+        _pump(root, lambda: not app.busy and len(app.rows) == 1)
+        assert app.folders == [str(b)] and app.rows[0].title == "Ball and Chain"
+        monkeypatch.setattr(gui.filedialog, "askdirectory", pick(a))
+        app.add_folder()                                    # dal menu «Altro»: aggiunge
+        _pump(root, lambda: not app.busy and len(app.rows) == 3)
+        assert app.btn_search.cget("text") == gui.App.SEARCH_TEXT
+    finally:
+        app.quit()
+    root = _tk()
+    app = gui.App(root, memory=Memory(mem), client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        root.update()
+        assert app.rows == [] and app.folders == []
+        monkeypatch.setattr(gui.filedialog, "askdirectory", pick(b))
+        app.open_folder()
+        assert asked[-1] == str(a)                          # parte dall'ultima cartella usata
+        _pump(root, lambda: not app.busy and len(app.rows) == 1)
+    finally:
+        app.quit()
