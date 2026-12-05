@@ -77,6 +77,8 @@ class App:
                      relief="flat")
         st.map("Treeview", background=[("selected", C["sel"])], foreground=[("selected", "#ffffff")])
         st.configure("TProgressbar", background=C["accent"], troughcolor=C["panel"])
+        st.configure("Link.TLabel", background=C["panel"], foreground="#8fb3ff",
+                     font=(FAMILY, 9, "underline"))
         st.configure("TMenubutton", background=C["bg"], foreground=C["fg"], padding=(10, 5),
                      arrowcolor=C["dim"])
         st.map("TMenubutton", background=[("active", C["btn"])])
@@ -127,14 +129,6 @@ class App:
         self.menu = m
         self._update_dg_label()
 
-        # controllo sui siti (da spostare nel riquadro del brano al passo 2)
-        sr = ttk.Frame(r, padding=(8, 0, 8, 6))
-        sr.pack(fill="x")
-        ttk.Label(sr, text="Non trovato? Controlla su:", style="Dim.TLabel").pack(side="left", padx=(0, 8))
-        ttk.Button(sr, text="SIAE", command=self.check_siae).pack(side="left")
-        ttk.Button(sr, text="MusicBrainz", command=self.open_mb).pack(side="left", padx=(6, 0))
-        ttk.Button(sr, text="Discogs", command=self.open_discogs).pack(side="left", padx=(6, 0))
-
         self.v_folders = tk.StringVar()
         ttk.Label(r, textvariable=self.v_folders, style="Dim.TLabel", padding=(10, 0)).pack(fill="x")
 
@@ -181,6 +175,20 @@ class App:
         self.btn_apply.pack(side="left")
         self.v_detail = tk.StringVar(value="Seleziona un brano per vederne i dettagli o correggerlo.")
         ttk.Label(bt, textvariable=self.v_detail, style="PDim.TLabel").pack(side="left", padx=(12, 0))
+
+        # link ai siti, discreti: compaiono solo con un brano selezionato (servono quando
+        # la ricerca automatica non trova niente)
+        self.links = ttk.Frame(ed, style="Panel.TFrame")
+        self.links.grid(row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
+        ttk.Label(self.links, text="Non trovato? Controlla su:", style="PDim.TLabel").pack(side="left")
+        for i, (text, cmd) in enumerate((("SIAE", self.check_siae), ("MusicBrainz", self.open_mb),
+                                         ("Discogs", self.open_discogs))):
+            if i:
+                ttk.Label(self.links, text="·", style="PDim.TLabel").pack(side="left", padx=4)
+            link = ttk.Label(self.links, text=text, style="Link.TLabel", cursor="hand2")
+            link.pack(side="left", padx=(6 if i == 0 else 0, 0))
+            link.bind("<Button-1>", lambda e, c=cmd: c())
+        self.links.grid_remove()
 
         bot = ttk.Frame(r, padding=(8, 6, 8, 8))
         bot.pack(fill="x")
@@ -518,10 +526,12 @@ class App:
     def _on_select(self):
         sel = self._selected_rows()
         if len(sel) != 1:
+            self.links.grid_remove()
             for v in (self.v_title, self.v_comp, self.v_lyr, self.v_artist):
                 v.set("")
             self.v_detail.set(f"{len(sel)} brani selezionati" if sel else "")
             return
+        self.links.grid()
         r = sel[0]
         self.v_title.set(r.title)
         self.v_comp.set(join_names(r.composers))

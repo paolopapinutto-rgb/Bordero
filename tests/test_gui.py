@@ -270,6 +270,12 @@ def test_open_folder_and_start_empty(tmp_path, monkeypatch):
         monkeypatch.setattr(gui.filedialog, "askdirectory", pick(a))
         app.open_folder()
         _pump(root, lambda: not app.busy and len(app.rows) == 2)
+        # i link ai siti compaiono solo con un brano selezionato
+        assert not app.links.grid_info()
+        app.tree.selection_set(str(id(app.rows[0])))
+        _pump(root, lambda: bool(app.links.grid_info()), timeout=5)
+        app.tree.selection_set([str(id(r)) for r in app.rows])
+        _pump(root, lambda: not app.links.grid_info(), timeout=5)
         monkeypatch.setattr(gui.filedialog, "askdirectory", pick(b))
         app.open_folder()                                   # sostituisce, non aggiunge
         _pump(root, lambda: not app.busy and len(app.rows) == 1)
