@@ -236,3 +236,25 @@ def test_csv_memoria(tmp_path):
     mem.save()
     again = Memory(str(tmp_path / "mem.json")).get(csvlist.csv_key(" Body  Talk ", "IMAGINATION"))
     assert again is not None and again.composers == ["Tony Swain"]
+
+
+@pytest.mark.parametrize("raw, clean", [
+    ("Rock me Amadeus (salieri v.) custom", "Rock me Amadeus"),
+    ("Africa grid&short Logic", "Africa"),
+    ("Ole Oh grid & break Maxim", "Ole Oh"),
+    ("Wot grid & Edit", "Wot"),
+    ("Dont Cry Tonight Edit DjScoot", "Dont Cry Tonight"),
+    ("The Wall 1&2 Parte", "The Wall"),
+    ("The Darkside (Best Version)", "The Darkside"),
+    ("Twisted World (The Viper Mashup Mix)", "Twisted World"),
+    # titoli normali: non si toccano
+    ("Edit Me Now", "Edit Me Now"),
+    ("Intro", "Intro"),
+    ("Break My Stride", "Break My Stride"),
+    ("Customer Love", "Customer Love"),
+    ("Another Brick in the Wall, Part 2", "Another Brick in the Wall, Part 2"),
+    ("Summer of '69", "Summer of '69"),
+])
+def test_clean_title_note_dj(raw, clean):
+    """Le note da DJ vengono tolte solo per cercare: nella lista il titolo resta com'è."""
+    assert clean_title(raw) == clean

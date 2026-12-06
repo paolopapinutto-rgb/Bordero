@@ -8,11 +8,18 @@ from difflib import SequenceMatcher
 _VERSION = re.compile(
     r"\s*[\(\[][^\)\]]*\b(mix|remix|edit|version|versione|remaster(ed)?|live|radio|club|"
     r"extended|original|instrumental|strumentale|acoustic|dub|vip|bootleg|rework|re-?edit|"
-    r"mono|stereo|demo|feat\.?|ft\.?|featuring|with)\b[^\)\]]*[\)\]]",
+    r"mono|stereo|demo|feat\.?|ft\.?|featuring|with|mash-?up|v(?=\.))\b[^\)\]]*[\)\]]",
     re.I)
 _DASH_VERSION = re.compile(
     r"\s+-\s+.*\b(mix|remix|edit|version|remaster(ed)?|live|radio|extended|original|"
     r"instrumental|acoustic)\b.*$", re.I)
+# note da DJ in coda al titolo, fuori dalle parentesi: «Africa grid&short Logic»,
+# «Dont Cry Tonight Edit DjScoot», «Rock me Amadeus custom» (prima ci dev'essere un titolo)
+_DJ_TAIL = re.compile(
+    r"(?<=\S)\s+(grid|re-?edit|edit|rework|custom|bootleg|mash-?up|extended|intro|outro)"
+    r"(?![\w'])(?:\s*&\s*\w+)?.*$", re.I)
+# «The Wall 1&2 Parte»
+_PARTS = re.compile(r"(?<=\S)\s+\d+\s*(?:&|e|\+|-)\s*\d+\s*(?:parte|parti|part|parts|pt\.?)?\s*$", re.I)
 _FEAT = re.compile(r"\s+(feat\.?|ft\.?|featuring|with|vs\.?|x)\s+.*$", re.I)
 _TRACKNO = re.compile(r"^\s*(\d{1,3}|[A-D]\d{1,2})\s*[-_. )]+\s*")
 
@@ -22,9 +29,12 @@ def strip_accents(s):
 
 
 def clean_title(title):
-    """Titolo dell'opera, senza «(Original Mix)», «feat. …», «- Remastered 2011»."""
+    """Titolo dell'opera, senza «(Original Mix)», «feat. …», «- Remastered 2011» e le note
+    da DJ come «grid & break Maxim», «Edit DjScoot», «1&2 Parte»."""
     t = _VERSION.sub("", title or "")
     t = _DASH_VERSION.sub("", t)
+    t = _DJ_TAIL.sub("", t)
+    t = _PARTS.sub("", t)
     t = re.sub(r"\s+(feat\.?|ft\.?|featuring)\s+.*$", "", t, flags=re.I)
     return re.sub(r"\s+", " ", t).strip() or (title or "").strip()
 
