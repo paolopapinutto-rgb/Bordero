@@ -178,3 +178,61 @@ def test_memory_file_is_json(tmp_path):
     m.settings["cartelle"] = ["/x"]
     m.save()
     assert json.load(open(tmp_path / "m.json"))["impostazioni"]["cartelle"] == ["/x"]
+
+
+# ------------------------------------------------------------------ liste CSV
+from bordero import csvlist  # noqa: E402
+
+ESEMPIO = os.path.join(os.path.dirname(__file__), "esempio_serata.csv")
+
+
+def test_csv_cronologia_serata():
+    """Cronologia di una serata: «#;Title;Artist», punto e virgola, spazi in fondo ai titoli."""
+    rows = csvlist.read_csv(ESEMPIO)
+    assert len(rows) == 37
+    assert (rows[0].title, rows[0].artist) == ("Body Talk", "Imagination")
+    assert rows[12].title == "Wot grid & Edit"                 # spazi doppi ridotti
+    assert rows[-1].artist == "The Viper"
+    assert all(r.from_csv and r.file_name == "" and r.level == "rosso" for r in rows)
+
+
+def test_csv_lista_salvata_da_bordero(tmp_path):
+    """La lista CSV salvata da Borderò si riapre con gli autori."""
+    r = Row(path=str(tmp_path / "a.mp3"), title="Get Lucky", artist="Daft Punk",
+            composers=["Thomas Bangalter", "Pharrell Williams"], lyricists=["Pharrell Williams"],
+            source="MusicBrainz", confidence=0.95)
+    out = str(tmp_path / "lista.csv")
+    export.save([r], out)
+    rows = csvlist.read_csv(out)
+    assert len(rows) == 1 and rows[0].title == "Get Lucky" and rows[0].artist == "Daft Punk"
+    assert rows[0].composers == ["Thomas Bangalter", "Pharrell Williams"]
+    assert rows[0].lyricists == ["Pharrell Williams"]
+    assert rows[0].source == "CSV" and rows[0].level == "verde"
+
+
+def test_csv_virgole_italiano_doppioni(tmp_path):
+    """Virgole, intestazioni in italiano, caratteri accentati di Windows, righe doppie e vuote."""
+    p = tmp_path / "lista.csv"
+    p.write_bytes("Titolo,Artista\nPerché no,Città Futura\n\nPerché  no,città futura\n,Senza titolo\n"
+                  "Volare,Modugno\n".encode("cp1252"))
+    rows = csvlist.read_csv(str(p))
+    assert [(r.title, r.artist) for r in rows] == [("Perché no", "Città Futura"), ("Volare", "Modugno")]
+
+
+def test_csv_senza_titolo(tmp_path):
+    p = tmp_path / "lista.csv"
+    p.write_text("Nome file;Durata\nx.mp3;3:00\n", encoding="utf-8")
+    with pytest.raises(csvlist.CsvError) as e:
+        csvlist.read_csv(str(p))
+    assert "Nome file" in str(e.value)
+
+
+def test_csv_memoria(tmp_path):
+    """I brani da CSV vengono ricordati per titolo e artista, senza file audio."""
+    mem = Memory(str(tmp_path / "mem.json"))
+    r = csvlist.read_csv(ESEMPIO)[0]
+    r.composers, r.source = ["Tony Swain"], "a mano"
+    mem.put(r)
+    mem.save()
+    again = Memory(str(tmp_path / "mem.json")).get(csvlist.csv_key(" Body  Talk ", "IMAGINATION"))
+    assert again is not None and again.composers == ["Tony Swain"]

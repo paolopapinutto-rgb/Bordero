@@ -17,7 +17,7 @@ def table(rows):
     for i, r in enumerate(rows, 1):
         out.append([i, r.title, join_names(r.composers), join_names(r.lyricists), r.artist,
                     fmt_duration(r.duration), r.album, r.iswc, r.source,
-                    r.note, os.path.basename(r.path)])
+                    r.note, r.file_name])
     return out
 
 

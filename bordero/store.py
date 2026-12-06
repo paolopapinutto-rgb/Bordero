@@ -57,9 +57,18 @@ class Row:
         """Semaforo: verde (sicuro), giallo (da controllare), rosso (mancano gli autori)."""
         if not self.composers and not self.lyricists:
             return "rosso"
-        if self.source in ("tag", "a mano") or self.confidence >= 0.85:
+        if self.source in ("tag", "a mano", "CSV") or self.confidence >= 0.85:
             return "verde"
         return "giallo"
+
+    @property
+    def from_csv(self):
+        """Brano letto da una lista CSV: non c'è un file audio."""
+        return self.path.startswith("csv:")
+
+    @property
+    def file_name(self):
+        return "" if self.from_csv else os.path.basename(self.path)
 
     def to_dict(self):
         return asdict(self)
@@ -105,6 +114,8 @@ class Memory:
 
     @staticmethod
     def key(path):
+        if path.startswith("csv:"):          # brani da CSV: la chiave è già titolo|artista
+            return path
         return os.path.normcase(os.path.abspath(path))
 
     def get(self, path):
@@ -112,6 +123,8 @@ class Memory:
         d = self.rows.get(self.key(path))
         if not d:
             return None
+        if path.startswith("csv:"):
+            return Row.from_dict(d)
         try:
             st = os.stat(path)
         except OSError:

@@ -8,7 +8,7 @@ import urllib.parse
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, __version__, covers, discogs, export, musicbrainz
+from . import APP_NAME, __version__, covers, csvlist, discogs, export, musicbrainz
 from .store import Memory, Row, data_dir, row_from_tags
 from .tags import read_tags, scan
 from .text import fmt_duration, join_names, split_names
@@ -43,6 +43,7 @@ class App:
         self.folders = []
         old = self.memory.settings.get("cartelle", [])
         self.last_dir = self.memory.settings.get("ultima_cartella", "") or (old[-1] if old else "")
+        self.last_csv_dir = self.memory.settings.get("ultima_cartella_csv", "")
         self.ui_q = queue.Queue()
         self.cancel = threading.Event()
         self.busy = False
@@ -93,6 +94,7 @@ class App:
         tb.pack(fill="x")
         ttk.Button(tb, text="1   📁  Apri cartella", style="Accent.TButton",
                    command=self.open_folder).pack(side="left")
+        ttk.Button(tb, text="o  📄  CSV", command=self.open_csv).pack(side="left", padx=(4, 0))
         self.btn_search = ttk.Button(tb, text=self.SEARCH_TEXT, command=self._search_or_stop)
         self.btn_search.pack(side="left", padx=(8, 0))
         self.v_unchk = tk.BooleanVar(value=self.memory.settings.get("cerca_non_spuntati", False))
@@ -239,6 +241,44 @@ class App:
         self.folders = [d]
         self._update_folders()
         self.load_folders([d])
+
+    def open_csv(self):
+        """«o CSV»: la lista riparte da zero con i brani di un file CSV (per esempio la
+        cronologia di una serata esportata dal programma DJ)."""
+        if self.busy:
+            return
+        start = self.last_csv_dir if self.last_csv_dir and os.path.isdir(self.last_csv_dir) \
+            else (self.last_dir or os.path.expanduser("~"))
+        path = filedialog.askopenfilename(
+            title="Scegli la lista dei brani (CSV)", initialdir=start,
+            filetypes=[("Liste di brani", "*.csv *.txt"), ("Tutti i file", "*.*")])
+        if path:
+            self.load_csv(path)
+
+    def load_csv(self, path):
+        if self.busy:
+            return
+        try:
+            rows = csvlist.read_csv(path)
+        except csvlist.CsvError as e:
+            messagebox.showerror(APP_NAME, f"{os.path.basename(path)}\n\n{e}")
+            return
+        self.last_csv_dir = os.path.dirname(path)
+        self.clear()
+        self.v_folders.set("Lista CSV: " + path)
+
+        def job():
+            self._post("progress", 0, len(rows))
+            for i, row in enumerate(rows):
+                known = self.memory.get(row.path)       # già visto (anche in un altro CSV)
+                if known is not None:
+                    row = known
+                else:
+                    self.memory.put(row)
+                self._post("add", row)
+            self._post("progress", len(rows), len(rows))
+            return f"{len(rows)} brani letti dal CSV"
+        self._run(job, "Leggo la lista…")
 
     def add_folder(self):
         """Dal menu «Altro»: aggiunge i brani di un'altra cartella a quelli già in lista."""
@@ -608,7 +648,7 @@ class App:
         self.v_comp.set(join_names(r.composers))
         self.v_lyr.set(join_names(r.lyricists))
         self.v_artist.set(r.artist)
-        bits = [os.path.basename(r.path)]
+        bits = [r.file_name or "dal CSV"]
         if r.duration:
             bits.append(fmt_duration(r.duration))
         if r.source:
@@ -768,7 +808,8 @@ class App:
 
     def quit(self):
         self.cancel.set()
-        self.memory.settings.update(ultima_cartella=self.last_dir, sottocartelle=bool(self.v_sub.get()),
+        self.memory.settings.update(ultima_cartella=self.last_dir, ultima_cartella_csv=self.last_csv_dir,
+                                    sottocartelle=bool(self.v_sub.get()),
                                     cerca_tutti=bool(self.v_all.get()),
                                     cerca_non_spuntati=bool(self.v_unchk.get()))
         self.memory.settings.pop("cartelle", None)

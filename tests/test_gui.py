@@ -351,3 +351,39 @@ def test_open_folder_and_start_empty(tmp_path, monkeypatch):
         _pump(root, lambda: not app.busy and len(app.rows) == 1)
     finally:
         app.quit()
+
+
+def test_open_csv(tmp_path, monkeypatch):
+    """«o CSV»: la lista viene dal file CSV, si cerca e si salva come con le cartelle."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    p = tmp_path / "serata.csv"
+    p.write_text("#;Title;Artist\n1;Get Lucky ;Daft Punk\n2;Brano ignoto;Nessuno\n", encoding="utf-8")
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 2)
+        assert app.rows[0].title == "Get Lucky" and "serata.csv" in app.v_folders.get()
+        app.tree.selection_set(str(id(app.rows[0])))
+        _pump(root, lambda: "dal CSV" in app.v_detail.get(), timeout=5)
+        app.search()
+        _pump(root, lambda: not app.busy)
+        assert all(r.searched for r in app.rows)
+        out = str(tmp_path / "lista.csv")
+        monkeypatch.setattr(gui.filedialog, "asksaveasfilename", lambda **k: out)
+        app.save_list()
+        assert "Get Lucky" in open(out, encoding="utf-8-sig").read()
+        # un CSV senza colonna del titolo: messaggio, la lista resta com'era
+        bad = tmp_path / "altro.csv"
+        bad.write_text("Nome;Durata\nx;1\n", encoding="utf-8")
+        errors = []
+        monkeypatch.setattr(gui.messagebox, "showerror", lambda *a, **k: errors.append(a))
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(bad))
+        app.open_csv()
+        assert errors and len(app.rows) == 2
+    finally:
+        app.quit()
