@@ -92,15 +92,14 @@ jobs:
   mac:
     name: Mac ${{ matrix.label }}
     needs: test
-    # per ora solo Windows: rimettere a true per compilare anche i Mac
-    if: ${{ false }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15-intel
-            label: Intel
+          # Intel sospeso: per riattivarlo aggiungere
+          #   - os: macos-15-intel
+          #     label: Intel
           - os: macos-latest
             label: AppleSilicon
     steps:
@@ -143,7 +142,7 @@ jobs:
   release:
     name: Pubblica la release
     if: github.event_name == 'workflow_dispatch' && inputs.versione != ''
-    needs: [windows]          # con i Mac di nuovo attivi: [windows, mac]
+    needs: [windows, mac]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

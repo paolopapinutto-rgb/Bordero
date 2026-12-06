@@ -15,3 +15,4 @@ Legge i brani delle cartelle scelte e prepara l'elenco con titoli e autori per i
 - I file audio non vengono modificati (tranne le copertine, se lo chiedi).
 
 **Windows:** `Bordero_Windows_Setup.exe` (installer) o `Bordero_Windows.zip` (portatile, senza installazione).
+**Mac (Apple Silicon, M1–M4):** `Bordero_Mac_AppleSilicon.zip`; la prima volta tasto destro sull'app → Apri.
