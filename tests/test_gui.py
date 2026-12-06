@@ -307,9 +307,15 @@ def test_open_folder_and_start_empty(tmp_path, monkeypatch):
         app.search()
         assert not app.busy and "Niente da cercare" in app.v_status.get()
         app.v_unchk.set(True)
+        seen = []
+        orig = app._show_current
+        monkeypatch.setattr(app, "_show_current", lambda r: (seen.append(r), orig(r)))
         app.search()
         assert app.busy
         _pump(root, lambda: not app.busy)
+        # durante la ricerca ogni brano viene evidenziato a turno, alla fine nessuno
+        assert [r for r in seen if r is not None] and seen[-1] is None
+        assert not any("corrente" in app.tree.item(str(id(r)), "tags") for r in app.rows)
         app.open_folder()                                   # riaprendo, tutti spuntati di nuovo
         _pump(root, lambda: not app.busy and len(app.rows) == 2)
         assert len(app.checked_rows()) == 2

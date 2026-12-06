@@ -154,6 +154,7 @@ class App:
             self.tree.tag_configure(lev, foreground=C[{"verde": "green", "giallo": "yellow",
                                                       "rosso": "red"}[lev]])
         self.tree.tag_configure("errore", foreground=C["dim"])
+        self.tree.tag_configure("corrente", background="#4a3a22")    # brano che si sta cercando
         sb = ttk.Scrollbar(mid, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
@@ -330,6 +331,7 @@ class App:
             for i, row in enumerate(todo):
                 if self.cancel.is_set():
                     break
+                self._post("current", row)
                 try:
                     res, src = None, "MusicBrainz"
                     if force or not row.searched:
@@ -486,12 +488,15 @@ class App:
                     self._insert(msg[1])
                 elif kind == "update":
                     self._refresh_row(msg[1])
+                elif kind == "current":
+                    self._show_current(msg[1])
                 elif kind == "status":
                     self.v_status.set(msg[1])
                 elif kind == "progress":
                     self.pb.configure(maximum=max(1, msg[2]), value=msg[1])
                 elif kind == "done":
                     self.busy = False
+                    self._show_current(None)
                     self._set_busy_ui(False)
                     self.memory.save()
                     self.v_status.set(msg[1] + self._summary())
@@ -518,11 +523,23 @@ class App:
         tag = "errore" if r.error and not r.title else r.level
         self.tree.insert("", "end", iid=str(id(r)), values=self._values(len(self.rows), r), tags=(tag,))
 
+    def _show_current(self, r):
+        """Durante la ricerca: evidenzia il brano che si sta cercando e porta la lista lì
+        (senza cambiare la selezione, così il riquadro di correzione resta com'è)."""
+        old = getattr(self, "_current", None)
+        if old is not None and self.tree.exists(str(id(old))):
+            self.tree.item(str(id(old)), tags=(old.level,))
+        self._current = r
+        if r is not None and self.tree.exists(str(id(r))):
+            self.tree.item(str(id(r)), tags=(r.level, "corrente"))
+            self.tree.see(str(id(r)))
+
     def _refresh_row(self, r):
         iid = str(id(r))
         if self.tree.exists(iid):
             i = self.rows.index(r) + 1
-            self.tree.item(iid, values=self._values(i, r), tags=(r.level,))
+            tags = (r.level, "corrente") if r is getattr(self, "_current", None) else (r.level,)
+            self.tree.item(iid, values=self._values(i, r), tags=tags)
         if self._selected_rows() == [r]:
             self._on_select()
 
