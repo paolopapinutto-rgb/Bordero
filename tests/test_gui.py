@@ -274,6 +274,9 @@ def test_open_folder_and_start_empty(tmp_path, monkeypatch):
         assert not app.links.grid_info()
         app.tree.selection_set(str(id(app.rows[0])))
         _pump(root, lambda: bool(app.links.grid_info()), timeout=5)
+        # durata, fonte e copertina: non nella lista ma nei dettagli del brano
+        assert tuple(app.tree["displaycolumns"]) == ("chk", "n", "title", "authors", "artist")
+        assert "copertina" in app.v_detail.get() and "0:02" in app.v_detail.get()
         app.tree.selection_set([str(id(r)) for r in app.rows])
         _pump(root, lambda: not app.links.grid_info(), timeout=5)
         monkeypatch.setattr(gui.filedialog, "askdirectory", pick(b))

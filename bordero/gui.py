@@ -136,10 +136,11 @@ class App:
 
         mid = ttk.Frame(r, padding=(8, 4, 8, 4))
         mid.pack(fill="both", expand=True)
-        # la spunta è l'ultima colonna dei valori ma si vede per prima
+        # la spunta è l'ultima colonna dei valori ma si vede per prima; durata, fonte e
+        # copertina non si vedono nella lista ma nei dettagli del brano selezionato
         cols = ("n", "title", "authors", "artist", "dur", "source", "cover", "chk")
         self.tree = ttk.Treeview(mid, columns=cols, show="headings", selectmode="extended",
-                                 displaycolumns=("chk",) + cols[:-1])
+                                 displaycolumns=("chk", "n", "title", "authors", "artist"))
         self._off = set()              # id dei brani senza spunta: non vanno nella lista salvata
         heads = [("chk", "✓", 34, "center"), ("n", "N.", 44, "e"), ("title", "Titolo", 260, "w"),
                  ("authors", "Autori (compositori e testo)", 270, "w"),
@@ -201,11 +202,13 @@ class App:
         bot = ttk.Frame(r, padding=(8, 6, 8, 8))
         bot.pack(fill="x")
         self.v_status = tk.StringVar(value="Premi «1 Apri cartella» per iniziare.")
-        ttk.Label(bot, textvariable=self.v_status).pack(side="left", fill="x", expand=True)
-        self.pb = ttk.Progressbar(bot, length=220, mode="determinate")
-        self.pb.pack(side="right")
-        ttk.Label(r, text="● verde: autori sicuri   ● giallo: da controllare   ● rosso: autori "
-                          "mancanti", style="Dim.TLabel", padding=(10, 0, 10, 6)).pack(fill="x")
+        # legenda dei semafori sulla stessa riga dello stato, a destra
+        for text, col in (("● mancanti", "red"), ("● da controllare", "yellow"), ("● sicuri", "green")):
+            ttk.Label(bot, text=text, foreground=C[col]).pack(side="right", padx=(8, 0))
+        self.pb = ttk.Progressbar(bot, length=160, mode="determinate")
+        self.pb.pack(side="right", padx=(8, 4))
+        # width=1: un messaggio lungo viene tagliato invece di spingere fuori la legenda
+        ttk.Label(bot, textvariable=self.v_status, width=1).pack(side="left", fill="x", expand=True)
 
         r.bind_all("<Control-s>", lambda e: self.save_list())
         r.bind_all("<Command-s>", lambda e: self.save_list())
@@ -589,6 +592,12 @@ class App:
         self.v_lyr.set(join_names(r.lyricists))
         self.v_artist.set(r.artist)
         bits = [os.path.basename(r.path)]
+        if r.duration:
+            bits.append(fmt_duration(r.duration))
+        if r.source:
+            bits.append("fonte: " + r.source +
+                        (f" {r.confidence:.0%}" if r.source in ("MusicBrainz", "Discogs") else ""))
+        bits.append("copertina sì" if r.has_cover else "senza copertina")
         if r.album:
             bits.append(r.album)
         if r.work_title and r.work_title.lower() != r.title.lower():
