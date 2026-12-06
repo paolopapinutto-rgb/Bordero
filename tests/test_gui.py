@@ -379,7 +379,7 @@ def test_open_csv(tmp_path, monkeypatch):
         assert "Get Lucky" in open(out, encoding="utf-8-sig").read()
         # un CSV senza colonna del titolo: messaggio, la lista resta com'era
         bad = tmp_path / "altro.csv"
-        bad.write_text("Nome;Durata\nx;1\n", encoding="utf-8")
+        bad.write_text("File;Durata\nx.mp3;1\n", encoding="utf-8")
         errors = []
         monkeypatch.setattr(gui.messagebox, "showerror", lambda *a, **k: errors.append(a))
         monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(bad))
