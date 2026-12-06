@@ -95,6 +95,8 @@ class App:
                    command=self.open_folder).pack(side="left")
         self.btn_search = ttk.Button(tb, text=self.SEARCH_TEXT, command=self._search_or_stop)
         self.btn_search.pack(side="left", padx=(8, 0))
+        self.v_unchk = tk.BooleanVar(value=self.memory.settings.get("cerca_non_spuntati", False))
+        ttk.Checkbutton(tb, text="anche i non spuntati", variable=self.v_unchk).pack(side="left", padx=(6, 0))
         self.btn_save = ttk.Button(tb, text="3   💾  Salva lista", command=self.save_list)
         self.btn_save.pack(side="left", padx=(8, 0))
 
@@ -134,15 +136,19 @@ class App:
 
         mid = ttk.Frame(r, padding=(8, 4, 8, 4))
         mid.pack(fill="both", expand=True)
-        cols = ("n", "title", "authors", "artist", "dur", "source", "cover")
-        self.tree = ttk.Treeview(mid, columns=cols, show="headings", selectmode="extended")
-        heads = [("n", "N.", 44, "e"), ("title", "Titolo", 260, "w"),
+        # la spunta è l'ultima colonna dei valori ma si vede per prima
+        cols = ("n", "title", "authors", "artist", "dur", "source", "cover", "chk")
+        self.tree = ttk.Treeview(mid, columns=cols, show="headings", selectmode="extended",
+                                 displaycolumns=("chk",) + cols[:-1])
+        self._off = set()              # id dei brani senza spunta: non vanno nella lista salvata
+        heads = [("chk", "✓", 34, "center"), ("n", "N.", 44, "e"), ("title", "Titolo", 260, "w"),
                  ("authors", "Autori (compositori e testo)", 270, "w"),
                  ("artist", "Artista", 190, "w"), ("dur", "Durata", 60, "e"),
                  ("source", "Fonte", 110, "w"), ("cover", "Cop.", 44, "center")]
         for c, t, w, a in heads:
             self.tree.heading(c, text=t)
             self.tree.column(c, width=w, anchor=a, stretch=c in ("title", "authors", "artist"))
+        self.tree.heading("chk", command=self.toggle_all)
         for lev in ("verde", "giallo", "rosso"):
             self.tree.tag_configure(lev, foreground=C[{"verde": "green", "giallo": "yellow",
                                                       "rosso": "red"}[lev]])
@@ -153,6 +159,8 @@ class App:
         sb.pack(side="left", fill="y")
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_select())
         self.tree.bind("<Delete>", lambda e: self.remove_selected())
+        self.tree.bind("<space>", lambda e: self.toggle_selected())
+        self.tree.bind("<Button-1>", self._on_click, add="+")
         self.tree.bind("<Double-1>", lambda e: self.e_comp.focus_set())
 
         ed = ttk.Frame(r, style="Panel.TFrame", padding=(10, 8))
@@ -245,6 +253,7 @@ class App:
             return
         self.rows = []
         self.folders = []
+        self._off.clear()
         self.tree.delete(*self.tree.get_children())
         self._update_folders()
         self.v_status.set("Lista vuota.")
@@ -302,9 +311,14 @@ class App:
     def search(self, rows=None, force=False):
         if self.busy:
             return
-        todo = [r for r in (rows or self.rows) if self._needs(r, force)]
+        if rows is None:
+            # «Cerca autori»: solo i brani spuntati, a meno di «anche i non spuntati»
+            rows = self.rows if self.v_unchk.get() else self.checked_rows()
+        todo = [r for r in rows if self._needs(r, force)]
         if not todo:
-            self.v_status.set("Niente da cercare: i brani hanno già gli autori o sono già stati cercati.")
+            self.v_status.set("Niente da cercare: i brani spuntati hanno già gli autori o sono già "
+                              "stati cercati." if self.rows else
+                              "La lista è vuota: premi prima «1 Apri cartella».")
             return
 
         def job():
@@ -494,7 +508,8 @@ class App:
     def _values(self, i, r):
         src = r.source + (f" {r.confidence:.0%}" if r.source in ("MusicBrainz", "Discogs") else "")
         return (i, r.title, r.authors or ("—" if r.searched else ""), r.artist,
-                fmt_duration(r.duration), src, "✓" if r.has_cover else "")
+                fmt_duration(r.duration), src, "✓" if r.has_cover else "",
+                "☑" if self.is_checked(r) else "☐")
 
     def _insert(self, r):
         tag = "errore" if r.error and not r.title else r.level
@@ -508,6 +523,41 @@ class App:
         if self._selected_rows() == [r]:
             self._on_select()
 
+    # ------------------------------------------------------------------ spunte
+    def is_checked(self, r):
+        return id(r) not in self._off
+
+    def checked_rows(self):
+        return [r for r in self.rows if self.is_checked(r)]
+
+    def set_checked(self, rows, on):
+        for r in rows:
+            if on:
+                self._off.discard(id(r))
+            else:
+                self._off.add(id(r))
+            if self.tree.exists(str(id(r))):
+                self.tree.set(str(id(r)), "chk", "☑" if on else "☐")
+
+    def toggle_selected(self):
+        """Spazio: se tra i selezionati ce n'è uno spuntato toglie la spunta a tutti, se no la mette."""
+        sel = self._selected_rows()
+        if sel:
+            self.set_checked(sel, not any(self.is_checked(r) for r in sel))
+        return "break"
+
+    def toggle_all(self):
+        """Clic sull'intestazione «✓»: spunta tutti, o li toglie tutti se erano già tutti spuntati."""
+        self.set_checked(self.rows, len(self.checked_rows()) != len(self.rows))
+
+    def _on_click(self, e):
+        if self.tree.identify_region(e.x, e.y) == "cell" and self.tree.identify_column(e.x) == "#1":
+            iid = self.tree.identify_row(e.y)
+            r = next((x for x in self.rows if str(id(x)) == iid), None)
+            if r is not None:
+                self.set_checked([r], not self.is_checked(r))
+                return "break"          # il clic sulla casella non cambia la selezione
+
     def _selected_rows(self):
         ids = set(self.tree.selection())
         return [r for r in self.rows if str(id(r)) in ids]
@@ -520,6 +570,7 @@ class App:
         for r in sel:
             self.tree.delete(str(id(r)))
             self.rows.remove(r)
+            self._off.discard(id(r))
         for i, r in enumerate(self.rows, 1):
             self.tree.set(str(id(r)), "n", i)
 
@@ -616,6 +667,11 @@ class App:
         if not self.rows:
             messagebox.showinfo(APP_NAME, "La lista è vuota: premi prima «1 Apri cartella».")
             return
+        rows = self.checked_rows()
+        if not rows:
+            messagebox.showinfo(APP_NAME, "Nessun brano spuntato: spunta i brani da mettere "
+                                "nella lista (clic sulla casella, o Spazio).")
+            return
         path = filedialog.asksaveasfilename(
             title="Salva la lista dei brani", defaultextension=".xlsx",
             initialfile="Borderò brani.xlsx",
@@ -625,13 +681,15 @@ class App:
         if not os.path.splitext(path)[1]:
             path += ".xlsx"
         try:
-            export.save(self.rows, path)
+            export.save(rows, path)
         except Exception as e:  # noqa: BLE001
             messagebox.showerror(APP_NAME, f"Lista non salvata:\n{e}")
             return
-        red = sum(1 for r in self.rows if r.level == "rosso")
-        self.v_status.set(f"Lista salvata: {path}" +
-                          (f" · {red} brani senza autori, da completare" if red else ""))
+        red = sum(1 for r in rows if r.level == "rosso")
+        out = len(self.rows) - len(rows)
+        self.v_status.set(f"Lista salvata: {path} · {len(rows)} brani su {len(self.rows)}" +
+                          (f" ({out} esclusi)" if out else "") +
+                          (f" · {red} senza autori, da completare" if red else ""))
 
     def show_settings(self):
         """Token di Discogs (facoltativo): senza, si usa solo MusicBrainz."""
@@ -685,7 +743,8 @@ class App:
     def quit(self):
         self.cancel.set()
         self.memory.settings.update(ultima_cartella=self.last_dir, sottocartelle=bool(self.v_sub.get()),
-                                    cerca_tutti=bool(self.v_all.get()))
+                                    cerca_tutti=bool(self.v_all.get()),
+                                    cerca_non_spuntati=bool(self.v_unchk.get()))
         self.memory.settings.pop("cartelle", None)
         self.memory.save()
         self.client.save()

@@ -284,6 +284,32 @@ def test_open_folder_and_start_empty(tmp_path, monkeypatch):
         app.add_folder()                                    # dal menu «Altro»: aggiunge
         _pump(root, lambda: not app.busy and len(app.rows) == 3)
         assert app.btn_search.cget("text") == gui.App.SEARCH_TEXT
+        # spunte: tutte di default; la lista salvata contiene solo gli spuntati
+        assert len(app.checked_rows()) == 3
+        assert app.tree.set(str(id(app.rows[0])), "chk") == "☑"
+        app.tree.selection_set(str(id(app.rows[0])))
+        app.toggle_selected()                               # come il tasto Spazio
+        assert app.tree.set(str(id(app.rows[0])), "chk") == "☐"
+        out = str(tmp_path / "lista.csv")
+        monkeypatch.setattr(gui.filedialog, "asksaveasfilename", lambda **k: out)
+        app.save_list()
+        saved = open(out, encoding="utf-8-sig").read()
+        assert "Ball and Chain" not in saved and "Get Lucky" in saved
+        assert "2 brani su 3 (1 esclusi)" in app.v_status.get()
+        # «Cerca autori» salta i non spuntati, a meno di «anche i non spuntati»
+        app.toggle_all()                                    # erano 2 su 3: li spunta tutti
+        assert len(app.checked_rows()) == 3
+        app.toggle_all()                                    # tutti spuntati: li toglie tutti
+        assert app.checked_rows() == []
+        app.search()
+        assert not app.busy and "Niente da cercare" in app.v_status.get()
+        app.v_unchk.set(True)
+        app.search()
+        assert app.busy
+        _pump(root, lambda: not app.busy)
+        app.open_folder()                                   # riaprendo, tutti spuntati di nuovo
+        _pump(root, lambda: not app.busy and len(app.rows) == 2)
+        assert len(app.checked_rows()) == 2
     finally:
         app.quit()
     root = _tk()
