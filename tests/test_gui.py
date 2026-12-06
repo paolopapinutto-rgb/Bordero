@@ -11,32 +11,46 @@ sys.path.insert(0, os.path.dirname(__file__))
 tk = pytest.importorskip("tkinter")
 
 
+_ROOT = None
+
+
 def _display():
-    try:
-        r = tk.Tk()
-        r.destroy()
-        return True
-    except tk.TclError:
-        return False
+    """C'è uno schermo? La finestra principale creata qui resta, nascosta, per tutti i test."""
+    global _ROOT
+    for attempt in range(3):
+        try:
+            _ROOT = tk.Tk()
+            _ROOT.withdraw()
+            return True
+        except tk.TclError:
+            time.sleep(1.0)
+    return False
 
 
 pytestmark = pytest.mark.skipif(not _display(), reason="serve uno schermo (xvfb)")
 
 
 def _tk():
-    """Nuova finestra Tk. Sui computer Windows di GitHub Tk a volte non riesce a leggere
-    i suoi file di sistema (accesso momentaneamente bloccato): si riprova.
-    Prima si libera la memoria della finestra del test precedente qui, nel thread
-    principale: se lo fa il thread della ricerca, Tk sul Mac si blocca o va in crash
-    («main thread is not in main loop»)."""
+    """Finestra per un test: una finestra figlia di un'unica finestra principale nascosta,
+    creata una volta sola. Creare e distruggere più volte la finestra principale nello stesso
+    processo fa andare in crash Tk sul Mac (l'app vera ne ha una sola).
+    Sui computer Windows di GitHub Tk a volte non riesce a leggere i suoi file di sistema
+    (accesso momentaneamente bloccato): si riprova.
+    Prima si libera la memoria del test precedente qui, nel thread principale: se lo fa il
+    thread della ricerca, Tk sul Mac si blocca («main thread is not in main loop»)."""
+    global _ROOT
     gc.collect()
-    for attempt in range(5):
-        try:
-            return tk.Tk()
-        except tk.TclError:
-            if attempt == 4:
-                raise
-            time.sleep(1.0 + attempt)
+    if _ROOT is None:
+        for attempt in range(5):
+            try:
+                _ROOT = tk.Tk()
+                break
+            except tk.TclError:
+                if attempt == 4:
+                    raise
+                time.sleep(1.0 + attempt)
+        _ROOT.withdraw()
+    return tk.Toplevel(_ROOT)
 
 
 def _pump(root, cond, timeout=20):
