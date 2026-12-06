@@ -1,4 +1,5 @@
 """Finestra: cartella → lista → ricerca autori (MusicBrainz finto) → correzione → salvataggio."""
+import gc
 import os
 import sys
 import time
@@ -24,7 +25,11 @@ pytestmark = pytest.mark.skipif(not _display(), reason="serve uno schermo (xvfb)
 
 def _tk():
     """Nuova finestra Tk. Sui computer Windows di GitHub Tk a volte non riesce a leggere
-    i suoi file di sistema (accesso momentaneamente bloccato): si riprova."""
+    i suoi file di sistema (accesso momentaneamente bloccato): si riprova.
+    Prima si libera la memoria della finestra del test precedente qui, nel thread
+    principale: se lo fa il thread della ricerca, Tk sul Mac si blocca o va in crash
+    («main thread is not in main loop»)."""
+    gc.collect()
     for attempt in range(5):
         try:
             return tk.Tk()
