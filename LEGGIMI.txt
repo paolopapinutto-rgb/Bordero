@@ -4,6 +4,10 @@ BORDERÒ – autori dei brani per il programma musicale
 1. «1 Apri cartella»: scegli la cartella con i brani (anche le sottocartelle).
    Compare la lista: l'app legge i tag (titolo, artista, compositori); se
    mancano, usa il nome del file («Artista - Titolo.mp3»).
+   Oppure «o CSV»: apri una lista di brani in CSV (per esempio la cronologia
+   della serata esportata dal programma DJ, con le colonne Title e Artist).
+   Le note da DJ nei titoli («grid», «edit», «custom»…) vengono tolte solo per
+   cercare. Con un CSV non si possono aggiungere le copertine.
 2. Togli la spunta ai brani che non vuoi nella lista (clic sulla casella, o
    Spazio sui brani selezionati). All'inizio sono tutti spuntati.
 3. «2 Cerca autori»: per i brani spuntati senza autori cerca compositori e
