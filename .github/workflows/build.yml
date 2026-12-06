@@ -71,6 +71,7 @@ jobs:
           New-Item -ItemType Directory -Force pacchetto | Out-Null
           Copy-Item -Recurse dist/Bordero pacchetto/Bordero
           Copy-Item LEGGIMI.txt pacchetto/Bordero/
+          Copy-Item Istruzioni.pdf pacchetto/Bordero/
           Set-Content -Path pacchetto/Bordero/VERSIONE.txt -Value "Bordero $env:BO_VERSION" -Encoding ascii
           if (-not (Test-Path pacchetto/Bordero/Bordero.exe)) { throw "Bordero.exe mancante" }
           Compress-Archive -Path pacchetto/* -DestinationPath Bordero_Windows.zip -Force
@@ -133,6 +134,7 @@ jobs:
           mkdir -p pacchetto
           ditto dist/Bordero.app pacchetto/Bordero.app
           cp LEGGIMI_Mac.txt pacchetto/LEGGIMI.txt
+          cp Istruzioni.pdf pacchetto/Istruzioni.pdf
           ditto -c -k --sequesterRsrc pacchetto "Bordero_Mac_${{ matrix.label }}.zip"
       - uses: actions/upload-artifact@v4
         with:
@@ -151,6 +153,7 @@ jobs:
           path: pacchetti
           pattern: Bordero_*
           merge-multiple: true
+      - run: cp Istruzioni.pdf pacchetti/Bordero_Istruzioni.pdf
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.versione }}
@@ -160,3 +163,4 @@ jobs:
           files: |
             pacchetti/*.zip
             pacchetti/*.exe
+            pacchetti/*.pdf

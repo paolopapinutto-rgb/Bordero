@@ -16,3 +16,4 @@ Legge i brani delle cartelle scelte e prepara l'elenco con titoli e autori per i
 
 **Windows:** `Bordero_Windows_Setup.exe` (installer) o `Bordero_Windows.zip` (portatile, senza installazione).
 **Mac (Apple Silicon, M1–M4):** `Bordero_Mac_AppleSilicon.zip`; la prima volta tasto destro sull'app → Apri.
+**Istruzioni:** `Bordero_Istruzioni.pdf` (sono anche dentro i pacchetti).

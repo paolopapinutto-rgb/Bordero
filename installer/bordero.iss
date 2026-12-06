@@ -34,12 +34,14 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "..\dist\Bordero\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "..\LEGGIMI.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\Istruzioni.pdf"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Icons]
 Name: "{group}\Borderò"; Filename: "{app}\Bordero.exe"
+Name: "{group}\Istruzioni di Borderò"; Filename: "{app}\Istruzioni.pdf"
 Name: "{group}\Disinstalla Borderò"; Filename: "{uninstallexe}"
 Name: "{userdesktop}\Borderò"; Filename: "{app}\Bordero.exe"; Tasks: desktopicon
 
