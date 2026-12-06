@@ -31,12 +31,18 @@ def strip_accents(s):
 def clean_title(title):
     """Titolo dell'opera, senza «(Original Mix)», «feat. …», «- Remastered 2011» e le note
     da DJ come «grid & break Maxim», «Edit DjScoot», «1&2 Parte»."""
-    t = _VERSION.sub("", title or "")
+    t = re.sub(r"\*\*[^*]*\*\*", "", title or "")       # «**HQ Audio**»
+    t = _VERSION.sub("", t)
     t = _DASH_VERSION.sub("", t)
     t = _DJ_TAIL.sub("", t)
     t = _PARTS.sub("", t)
     t = re.sub(r"\s+(feat\.?|ft\.?|featuring)\s+.*$", "", t, flags=re.I)
     return re.sub(r"\s+", " ", t).strip() or (title or "").strip()
+
+
+def looks_like_version(text):
+    """«Horny (Mousse T's Extended Mix)», «**HQ Audio**»: pezzo di titolo, non un nome."""
+    return bool(_VERSION.search(text or "")) or "**" in (text or "")
 
 
 def main_artist(artist):

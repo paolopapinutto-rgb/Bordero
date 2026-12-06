@@ -258,3 +258,37 @@ def test_csv_memoria(tmp_path):
 def test_clean_title_note_dj(raw, clean):
     """Le note da DJ vengono tolte solo per cercare: nella lista il titolo resta com'è."""
     assert clean_title(raw) == clean
+
+
+ENGINE = os.path.join(os.path.dirname(__file__), "esempio_engine.csv")
+
+
+def test_csv_engine_dj_righe_scorse():
+    """Cronologia di Engine DJ: i campi con «;» non sono tra virgolette e le righe scorrono.
+    Si riallineano sulle colonne Length/BPM; genere ed etichetta non diventano compositori."""
+    rows = csvlist.read_csv(ENGINE)
+    by_title = {r.title: r for r in rows}
+    assert len(rows) == 19                                     # niente riga «v» in fondo
+    assert all(r.composers == [] and r.level == "rosso" for r in rows)
+    assert by_title["Movin' To The Sun (Extended Mix)"].artist == "Ultra Nate, Hugel, Imael Angel"
+    assert by_title["Like a Prayer (Afro House)"].artist == "Josh Fawaz"
+    assert by_title["Pretty Face custom edit"].artist == "Styloo"
+    assert by_title["Tonight edit"].artist == "Ken Laszlo"
+    assert by_title["Take Me up (Gotta Get up)"].artist == "Ralphi Rosario, Topic"
+    assert by_title["Feel It"].artist == "The Tamperer, Maya"
+    assert by_title["Feel My Body"].artist == "Frank O Moiraghi feat.Amnesia"
+    assert by_title["Plastic Dreams"].album == "Dance 1992"
+    horny = next(r for r in rows if r.title.startswith("Mousse T"))
+    assert horny.artist == "DJ DeeN" and clean_title(horny.title) == "Mousse T vs. Hot 'N' Juicy Horny"
+
+
+def test_csv_compositori_solo_se_allineati(tmp_path):
+    """Una riga allineata porta i compositori; una scorsa con l'anno fuori posto no."""
+    p = tmp_path / "lista.csv"
+    p.write_text("#;Title;Artist;Album;Length;BPM;Genre;Label;Composer;Remixer;Year\n"
+                 "1;Volare;Modugno;Best;200;120;Pop;RCA;Domenico Modugno, Franco Migliacci;;1958\n"
+                 "2;Brano;Artista;Album;180;125;House;Etichetta; Altra;Nome Falso;;2020\n",
+                 encoding="utf-8")
+    rows = csvlist.read_csv(str(p))
+    assert rows[0].composers == ["Domenico Modugno", "Franco Migliacci"] and rows[0].level == "verde"
+    assert rows[1].composers == [] and rows[1].artist == "Artista"
