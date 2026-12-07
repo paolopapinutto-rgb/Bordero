@@ -19,6 +19,10 @@ BORDERÒ – autori dei brani per il programma musicale
    mancanti. Seleziona un brano per correggerlo; se non si trova niente, sotto
    ci sono i link a SIAE, MusicBrainz e Discogs («SIAE» copia il titolo e apre
    l'Archivio Opere, dove incollarlo).
+   «✨ Chiedi a Gemini»: Gemini cerca su internet e corregge titolo e artista
+   scritti male (e trova l'opera originale di remix e cover), poi la ricerca
+   riparte con i nomi corretti. Non fornisce gli autori. Serve una chiave
+   gratuita di Google AI Studio: «Altro → Impostazioni».
 5. «3 Salva lista»: Excel, CSV, PDF o testo. Contiene solo i brani spuntati.
 
 Nel menu «Altro»: aggiungere un'altra cartella, svuotare la lista, copertine,

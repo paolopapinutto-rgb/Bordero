@@ -98,9 +98,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Intel sospeso: per riattivarlo aggiungere
-          #   - os: macos-15-intel
-          #     label: Intel
+          - os: macos-15-intel
+            label: Intel
           - os: macos-latest
             label: AppleSilicon
     steps:

@@ -387,3 +387,45 @@ def test_open_csv(tmp_path, monkeypatch):
         assert errors and len(app.rows) == 2
     finally:
         app.quit()
+
+
+def test_chiedi_a_gemini(tmp_path, monkeypatch):
+    """«Chiedi a Gemini»: propone i nomi corretti, li applichi e la ricerca li usa."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    from test_gemini import Fake
+    p = tmp_path / "serata.csv"
+    p.write_text("#;Title;Artist\n1;Get Lucky grid&edit;Daft Pank\n", encoding="utf-8")
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 1)
+        row = app.rows[0]
+        app.tree.selection_set(str(id(row)))
+        _pump(root, lambda: bool(app.links.grid_info()), timeout=5)
+        # senza chiave: propone di aprire le impostazioni
+        asked = []
+        monkeypatch.setattr(gui.messagebox, "askyesno", lambda *a, **k: asked.append(a) or False)
+        app.ask_gemini()
+        assert asked and not app.busy
+        # con la chiave
+        w = app.show_settings()
+        app._settings_gemini.set(" chiave-di-prova ")
+        app._settings_save()
+        assert app.memory.settings["gemini_key"] == "chiave-di-prova"
+        app.gemini_fetch = Fake(answer={"title": "Get Lucky", "artist": "Daft Punk",
+                                        "original_title": "", "original_artist": "",
+                                        "note": "Corretto l'artista."})
+        app.ask_gemini()
+        _pump(root, lambda: getattr(app, "_gemini_win", None) is not None and not app.busy)
+        assert app._gemini_vars["artist"].get() == "Daft Punk"
+        app._gemini_apply()
+        _pump(root, lambda: not app.busy and row.searched)
+        assert (row.title, row.artist) == ("Get Lucky", "Daft Punk")
+        assert row.composers and row.source == "MusicBrainz"
+    finally:
+        app.quit()

@@ -1,4 +1,6 @@
-## Borderò – prima versione
+## Borderò 0.2
+
+**Novità:** liste CSV (pulsante «o CSV»), note da DJ tolte dai titoli per cercare, «Chiedi a Gemini», Mac Intel.
 
 Legge i brani delle cartelle scelte e prepara l'elenco con titoli e autori per il programma musicale (borderò SIAE).
 
@@ -12,9 +14,10 @@ Legge i brani delle cartelle scelte e prepara l'elenco con titoli e autori per i
 - Le note da DJ nei titoli («grid», «edit», «custom», «1&2 Parte»…) vengono tolte solo per cercare.
 - Autori dai tag dei file (MP3, FLAC, M4A, WAV, AIFF, OGG…), poi da MusicBrainz e, con il token, da Discogs.
 - Brano selezionato: correzione a mano e, se non si trova niente, link a SIAE, MusicBrainz e Discogs.
+- **Chiedi a Gemini** (a richiesta, dal riquadro del brano): Gemini cerca su internet e corregge titolo e artista scritti male, e trova l'opera originale di remix e cover; poi la ricerca riparte con i nomi corretti. Gemini non fornisce gli autori. Serve una chiave gratuita di Google AI Studio (Altro → Impostazioni).
 - Nel menu «Altro»: aggiungere un'altra cartella, copertine, cercare di nuovo i selezionati, opzioni, impostazioni.
 - I file audio non vengono modificati (tranne le copertine, se lo chiedi).
 
 **Windows:** `Bordero_Windows_Setup.exe` (installer) o `Bordero_Windows.zip` (portatile, senza installazione).
-**Mac (Apple Silicon, M1–M4):** `Bordero_Mac_AppleSilicon.zip`; la prima volta tasto destro sull'app → Apri.
+**Mac:** `Bordero_Mac_AppleSilicon.zip` (M1–M4) o `Bordero_Mac_Intel.zip` (Mac con processore Intel); la prima volta tasto destro sull'app → Apri.
 **Istruzioni:** `Bordero_Istruzioni.pdf` (sono anche dentro i pacchetti).

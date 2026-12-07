@@ -8,7 +8,7 @@ import urllib.parse
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, __version__, covers, csvlist, discogs, export, musicbrainz
+from . import APP_NAME, __version__, covers, csvlist, discogs, export, gemini, musicbrainz
 from .store import Memory, Row, data_dir, row_from_tags
 from .tags import read_tags, scan
 from .text import fmt_duration, join_names, split_names
@@ -36,6 +36,9 @@ class App:
         self.memory = memory or Memory()
         self.client = client or musicbrainz.Client(os.path.join(data_dir(), "musicbrainz_cache.json"))
         self.dg_fetch = None              # per i test: risposte finte di Discogs
+        self.gemini_fetch = None          # per i test: risposte finte di Gemini
+        self._gemini = None
+        self._search_as = {}              # id(brano) → (titolo, artista) da usare nella ricerca
         self.dg = None
         self._make_discogs()
         self.rows = []
@@ -194,7 +197,8 @@ class App:
         self.links.grid(row=3, column=0, columnspan=4, sticky="w", pady=(6, 0))
         ttk.Label(self.links, text="Non trovato? Controlla su:", style="PDim.TLabel").pack(side="left")
         for i, (text, cmd) in enumerate((("SIAE", self.check_siae), ("MusicBrainz", self.open_mb),
-                                         ("Discogs", self.open_discogs))):
+                                         ("Discogs", self.open_discogs),
+                                         ("✨ Chiedi a Gemini", self.ask_gemini))):
             if i:
                 ttk.Label(self.links, text="·", style="PDim.TLabel").pack(side="left", padx=4)
             link = ttk.Label(self.links, text=text, style="Link.TLabel", cursor="hand2")
@@ -372,11 +376,13 @@ class App:
                 if self.cancel.is_set():
                     break
                 self._post("current", row)
+                # dopo «Chiedi a Gemini» si cerca con i nomi dell'opera originale (remix, cover)
+                q_title, q_artist = self._search_as.pop(id(row), (row.title, row.artist))
                 try:
                     res, src = None, "MusicBrainz"
                     if force or not row.searched:
                         self._post("status", f"Cerco su MusicBrainz {i + 1}/{len(todo)}: {row.title}…")
-                        res = musicbrainz.lookup(self.client, row.title, row.artist, row.duration,
+                        res = musicbrainz.lookup(self.client, q_title, q_artist, row.duration,
                                                  row.mb_recording)
                         row.searched = True
                         row.note = res["note"]
@@ -386,7 +392,7 @@ class App:
                     if (res is None or not (res["composers"] or res["lyricists"])) and self.dg \
                             and (force or not row.searched_dg):
                         self._post("status", f"Cerco su Discogs {i + 1}/{len(todo)}: {row.title}…")
-                        dg = discogs.lookup(self.dg, row.title, row.artist, row.duration)
+                        dg = discogs.lookup(self.dg, q_title, q_artist, row.duration)
                         row.searched_dg = True
                         row.discogs_release = dg["discogs_release"] or row.discogs_release
                         if dg["composers"] or dg["lyricists"]:
@@ -530,6 +536,9 @@ class App:
                     self._refresh_row(msg[1])
                 elif kind == "current":
                     self._show_current(msg[1])
+                elif kind == "gemini":
+                    # la finestra di conferma si apre a lavoro finito (l'app non è più occupata)
+                    self.root.after(150, lambda m=msg: self._gemini_dialog(m[1], m[2]))
                 elif kind == "status":
                     self.v_status.set(msg[1])
                 elif kind == "progress":
@@ -757,6 +766,99 @@ class App:
                           (f" ({out} esclusi)" if out else "") +
                           (f" · {red} senza autori, da completare" if red else ""))
 
+    # ------------------------------------------------------------------ Gemini (a richiesta)
+    def ask_gemini(self):
+        """«Chiedi a Gemini»: corregge titolo e artista del brano selezionato (cercando su
+        internet) e propone l'opera originale; poi, se confermi, si rifà la ricerca."""
+        sel = self._selected_rows()
+        if len(sel) != 1 or self.busy:
+            return
+        key = self.memory.settings.get("gemini_key", "")
+        if not key:
+            if messagebox.askyesno(APP_NAME, "Per usare Gemini serve una chiave gratuita di Google "
+                                   "AI Studio.\n\nAprire le impostazioni per aggiungerla?"):
+                self.show_settings()
+            return
+        if self._gemini is None or self._gemini.key != key:
+            self._gemini = gemini.Client(key, fetch=self.gemini_fetch)
+        row = sel[0]
+
+        def job():
+            try:
+                res = self._gemini.correct(row.title, row.artist)
+            except gemini.GeminiError as e:
+                return str(e)
+            self._post("gemini", row, res)
+            return "Gemini ha risposto: controlla la proposta."
+        self._run(job, f"Chiedo a Gemini (cerca anche su internet): {row.title}…")
+
+    def _gemini_dialog(self, row, res):
+        w = tk.Toplevel(self.root)
+        w.title("Proposta di Gemini")
+        w.configure(bg=C["bg"])
+        w.transient(self.root)
+        f = ttk.Frame(w, padding=16)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="Gemini propone questi nomi per cercare il brano", font=F_BOLD).grid(
+            row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(f, text=res.get("note") or "", style="Dim.TLabel", wraplength=520,
+                  justify="left").grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 10))
+        v = {k: tk.StringVar(value=res.get(k, "")) for k in
+             ("title", "artist", "original_title", "original_artist")}
+        fields = (("Titolo", "title"), ("Artista", "artist"),
+                  ("Opera originale (per remix e cover)", None),
+                  ("Titolo originale", "original_title"), ("Artista originale", "original_artist"))
+        r = 2
+        for label, k in fields:
+            if k is None:
+                ttk.Label(f, text=label, style="Dim.TLabel").grid(row=r, column=0, columnspan=2,
+                                                                  sticky="w", pady=(10, 2))
+            else:
+                ttk.Label(f, text=label).grid(row=r, column=0, sticky="w", padx=(0, 8), pady=2)
+                ttk.Entry(f, textvariable=v[k], width=48).grid(row=r, column=1, sticky="we", pady=2)
+            r += 1
+        ttk.Label(f, text=f"Prima: {row.title} — {row.artist}", style="Dim.TLabel").grid(
+            row=r, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        r += 1
+        if res.get("sources"):
+            ttk.Label(f, text="Pagine consultate su internet:", style="Dim.TLabel").grid(
+                row=r, column=0, columnspan=2, sticky="w", pady=(8, 0))
+            r += 1
+            for title, url in res["sources"]:
+                link = tk.Label(f, text=title[:70], fg="#8fb3ff", bg=C["bg"], cursor="hand2",
+                                font=(FAMILY, 9, "underline"))
+                link.grid(row=r, column=0, columnspan=2, sticky="w")
+                link.bind("<Button-1>", lambda e, u=url: webbrowser.open(u))
+                r += 1
+        ttk.Label(f, text="Gemini corregge solo i nomi: gli autori arrivano poi da MusicBrainz o "
+                          "Discogs. Puoi modificare i campi prima di confermare.",
+                  style="Dim.TLabel", wraplength=520, justify="left").grid(
+            row=r, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        r += 1
+        bt = ttk.Frame(f)
+        bt.grid(row=r, column=0, columnspan=2, sticky="e", pady=(12, 0))
+
+        def apply():
+            t, a = v["title"].get().strip(), v["artist"].get().strip()
+            ot, oa = v["original_title"].get().strip(), v["original_artist"].get().strip()
+            if t:
+                row.title = t
+            if a:
+                row.artist = a
+            self.memory.put(row)
+            self._refresh_row(row)
+            self._on_select()
+            if ot or oa:
+                self._search_as[id(row)] = (ot or row.title, oa or row.artist)
+            w.destroy()
+            self.search([row], force=True)
+        ttk.Button(bt, text="Annulla", command=w.destroy).pack(side="right")
+        ttk.Button(bt, text="Applica e cerca", style="Accent.TButton", command=apply).pack(
+            side="right", padx=(0, 6))
+        f.columnconfigure(1, weight=1)
+        self._gemini_win, self._gemini_vars, self._gemini_apply = w, v, apply
+        return w
+
     def show_settings(self):
         """Token di Discogs (facoltativo): senza, si usa solo MusicBrainz."""
         w = tk.Toplevel(self.root)
@@ -777,13 +879,27 @@ class App:
         tok = tk.StringVar(value=self.memory.settings.get("discogs_token", ""))
         e = ttk.Entry(f, textvariable=tok, width=52)
         e.pack(fill="x")
+        ttk.Button(f, text="Apri la pagina dei token", command=lambda: webbrowser.open(
+            discogs.TOKEN_PAGE)).pack(anchor="w", pady=(6, 0))
+
+        ttk.Label(f, text="Chiave di Gemini (facoltativa)", font=F_BOLD).pack(anchor="w", pady=(16, 0))
+        ttk.Label(f, text="Serve per «Chiedi a Gemini» nel riquadro del brano: corregge titolo e "
+                          "artista scritti male\ne trova l'opera originale di remix e cover, "
+                          "cercando su internet. È gratuita entro i limiti di Google.\n\n"
+                          "1. Premi «Apri Google AI Studio» ed entra con il tuo account Google.\n"
+                          "2. Premi «Create API key» (o «Crea chiave API»).\n"
+                          "3. Copia la chiave e incollala qui sotto (Ctrl+V), poi premi «Salva».",
+                  style="Dim.TLabel", justify="left").pack(anchor="w", pady=(2, 8))
+        gkey = tk.StringVar(value=self.memory.settings.get("gemini_key", ""))
+        ttk.Entry(f, textvariable=gkey, width=52, show="•").pack(fill="x")
         row = ttk.Frame(f)
         row.pack(fill="x", pady=(12, 0))
-        ttk.Button(row, text="Apri la pagina dei token", command=lambda: webbrowser.open(
-            discogs.TOKEN_PAGE)).pack(side="left")
+        ttk.Button(row, text="Apri Google AI Studio", command=lambda: webbrowser.open(
+            gemini.KEY_PAGE)).pack(side="left")
 
         def save():
             self.memory.settings["discogs_token"] = tok.get().strip()
+            self.memory.settings["gemini_key"] = gkey.get().strip()
             self.memory.save()
             self._make_discogs()
             self.v_status.set("Discogs attivo: «Cerca autori» lo userà per i brani ancora senza "
@@ -794,6 +910,7 @@ class App:
         self._settings_win = w
         self._settings_save = save
         self._settings_token = tok
+        self._settings_gemini = gkey
         return w
 
     def show_about(self):
@@ -802,6 +919,7 @@ class App:
             f"{APP_NAME} {__version__}\n\nLegge i brani delle cartelle scelte e prepara l'elenco "
             "con titoli e autori per il programma musicale (borderò).\n\nAutori: dai tag dei file, "
             "da MusicBrainz (dati aperti, musicbrainz.org) e, con il token, da Discogs.\n"
+            "«Chiedi a Gemini» (Google, con la tua chiave) corregge solo titoli e artisti.\n"
             "Dati e immagini di Discogs: discogs.com. I file audio non vengono modificati.\n"
             "Controlla sempre gli autori sul repertorio SIAE prima della consegna.\n\n"
             "Realizzato da AudioLab")
