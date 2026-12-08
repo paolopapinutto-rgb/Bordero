@@ -561,6 +561,8 @@ class App:
                     self.root.after(150, lambda m=msg: self._gemini_dialog(m[1], m[2]))
                 elif kind == "status":
                     self.v_status.set(msg[1])
+                elif kind == "call":
+                    msg[1]()
                 elif kind == "warn":
                     self.root.after(100, lambda m=msg: messagebox.showwarning(APP_NAME, m[1]))
                 elif kind == "progress":
@@ -994,7 +996,7 @@ class App:
                 msg, ok = fn(), True
             except Exception as e:  # noqa: BLE001
                 msg, ok = str(e), False
-            self.root.after(0, lambda: done(msg, ok))
+            self._post("call", lambda: done(msg, ok))     # Tk solo dal thread principale
         threading.Thread(target=work, daemon=True).start()
 
     def show_about(self):
