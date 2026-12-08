@@ -1,6 +1,8 @@
-## Borderò 0.3
+## Borderò 0.3.1
 
-**Novità:** ricerca nell'ordine Discogs → MusicBrainz → Gemini; Gemini anche automatico per i brani che non si trovano; errori dei siti finalmente visibili (prima venivano nascosti) e registro degli errori; «Prova Discogs» e «Prova Gemini» nelle Impostazioni; menu del tasto destro sul brano con «Ripeti scansione».
+**Correzione Gemini:** «limite gratuito raggiunto» anche senza averlo usato. Ora si usa prima Gemini 2.5 Flash (gratuito, con la ricerca Google); se Google dice «limite» per un modello si passa al successivo, e sul limite al minuto si aspetta e si riprova. «Prova Gemini» fa una richiesta vera e dice quale modello ha risposto.
+
+**Novità della 0.3:** ricerca nell'ordine Discogs → MusicBrainz → Gemini; Gemini anche automatico per i brani che non si trovano; errori dei siti finalmente visibili (prima venivano nascosti) e registro degli errori; «Prova Discogs» e «Prova Gemini» nelle Impostazioni; menu del tasto destro sul brano con «Ripeti scansione».
 
 Legge i brani delle cartelle scelte e prepara l'elenco con titoli e autori per il programma musicale (borderò SIAE).
 
