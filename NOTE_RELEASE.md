@@ -1,6 +1,6 @@
-## Borderò 0.2
+## Borderò 0.3
 
-**Novità:** liste CSV (pulsante «o CSV»), note da DJ tolte dai titoli per cercare, «Chiedi a Gemini», Mac Intel.
+**Novità:** ricerca nell'ordine Discogs → MusicBrainz → Gemini; Gemini anche automatico per i brani che non si trovano; errori dei siti finalmente visibili (prima venivano nascosti) e registro degli errori; «Prova Discogs» e «Prova Gemini» nelle Impostazioni; menu del tasto destro sul brano con «Ripeti scansione».
 
 Legge i brani delle cartelle scelte e prepara l'elenco con titoli e autori per il programma musicale (borderò SIAE).
 
@@ -12,10 +12,11 @@ Legge i brani delle cartelle scelte e prepara l'elenco con titoli e autori per i
 - Ogni brano ha la sua spunta (tutti spuntati all'inizio): nella lista salvata vanno solo gli spuntati. «Cerca autori» salta i non spuntati, a meno di «anche i non spuntati».
 - Semaforo: verde autori sicuri, giallo da controllare, rosso mancanti.
 - Le note da DJ nei titoli («grid», «edit», «custom», «1&2 Parte»…) vengono tolte solo per cercare.
-- Autori dai tag dei file (MP3, FLAC, M4A, WAV, AIFF, OGG…), poi da MusicBrainz e, con il token, da Discogs.
+- Autori dai tag dei file (MP3, FLAC, M4A, WAV, AIFF, OGG…), poi da Discogs (con il token), da MusicBrainz e, per i brani che non si trovano, con l'aiuto di Gemini (con la chiave): Gemini corregge titolo e artista e si ricerca con quei nomi. Gli autori trovati così restano gialli.
 - Brano selezionato: correzione a mano e, se non si trova niente, link a SIAE, MusicBrainz e Discogs.
-- **Chiedi a Gemini** (a richiesta, dal riquadro del brano): Gemini cerca su internet e corregge titolo e artista scritti male, e trova l'opera originale di remix e cover; poi la ricerca riparte con i nomi corretti. Gemini non fornisce gli autori. Serve una chiave gratuita di Google AI Studio (Altro → Impostazioni).
-- Nel menu «Altro»: aggiungere un'altra cartella, copertine, cercare di nuovo i selezionati, opzioni, impostazioni.
+- Tasto destro sul brano: **Ripeti scansione**, Chiedi a Gemini, spunta, togli dalla lista.
+- **Chiedi a Gemini** (a richiesta, dal riquadro del brano o dal tasto destro): Gemini cerca su internet e corregge titolo e artista scritti male, e trova l'opera originale di remix e cover; poi la ricerca riparte con i nomi corretti. Gemini non fornisce gli autori. Serve una chiave gratuita di Google AI Studio (Altro → Impostazioni).
+- Nel menu «Altro»: aggiungere un'altra cartella, copertine, cercare di nuovo i selezionati, opzioni (anche «Usa Gemini per i brani che non si trovano»), impostazioni con «Prova Discogs» e «Prova Gemini», registro degli errori.
 - I file audio non vengono modificati (tranne le copertine, se lo chiedi).
 
 **Windows:** `Bordero_Windows_Setup.exe` (installer) o `Bordero_Windows.zip` (portatile, senza installazione).

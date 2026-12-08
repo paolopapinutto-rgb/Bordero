@@ -11,10 +11,13 @@ BORDERÒ – autori dei brani per il programma musicale
 2. Togli la spunta ai brani che non vuoi nella lista (clic sulla casella, o
    Spazio sui brani selezionati). All'inizio sono tutti spuntati.
 3. «2 Cerca autori»: per i brani spuntati senza autori cerca compositori e
-   autori del testo su MusicBrainz (gratis, serve internet) e, se hai messo il
-   token in «Altro → Impostazioni», su Discogs. Il brano che sta cercando è
-   evidenziato. Va piano per regola di MusicBrainz: circa 2 secondi a brano.
-   I risultati restano ricordati. Durante la ricerca il pulsante diventa «Ferma».
+   autori del testo prima su Discogs (se hai messo il token in «Altro →
+   Impostazioni»), poi su MusicBrainz (gratis). Per quelli che non trova,
+   se hai messo la chiave di Gemini, Gemini corregge titolo e artista e la
+   ricerca riparte con quei nomi (i risultati restano gialli). Il brano che
+   sta cercando è evidenziato. Durante la ricerca il pulsante diventa «Ferma».
+   Se Discogs o Gemini danno errore compare un messaggio con il motivo; nelle
+   Impostazioni ci sono «Prova Discogs» e «Prova Gemini».
 4. Controlla i colori:  verde = sicuro · giallo = da controllare · rosso = autori
    mancanti. Seleziona un brano per correggerlo; se non si trova niente, sotto
    ci sono i link a SIAE, MusicBrainz e Discogs («SIAE» copia il titolo e apre
@@ -25,8 +28,11 @@ BORDERÒ – autori dei brani per il programma musicale
    gratuita di Google AI Studio: «Altro → Impostazioni».
 5. «3 Salva lista»: Excel, CSV, PDF o testo. Contiene solo i brani spuntati.
 
+Tasto destro sul brano: «Ripeti scansione», «Chiedi a Gemini», spunta, togli.
+
 Nel menu «Altro»: aggiungere un'altra cartella, svuotare la lista, copertine,
-cercare di nuovo i selezionati, opzioni, impostazioni (token Discogs).
+cercare di nuovo i selezionati, opzioni, impostazioni (token Discogs, chiave
+Gemini), registro degli errori.
 
 I file audio non vengono modificati, tranne quando chiedi le copertine. Prima
 di consegnare il borderò verifica gli autori sul repertorio SIAE.
