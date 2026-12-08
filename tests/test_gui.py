@@ -472,3 +472,35 @@ def test_discogs_errore_non_blocca(tmp_path, monkeypatch):
         w.destroy()
     finally:
         app.quit()
+
+
+def test_menu_tasto_destro(tmp_path, monkeypatch):
+    """Tasto destro sul brano: «Ripeti scansione» rifà la ricerca anche se era già cercato."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    p = tmp_path / "serata.csv"
+    p.write_text("#;Title;Artist\n1;Get Lucky;Daft Punk\n2;Brano ignoto;Nessuno\n", encoding="utf-8")
+    fetch = FakeFetch()
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=fetch, interval=0))
+    try:
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 2)
+        app.search()
+        _pump(root, lambda: not app.busy)
+        assert "Ripeti scansione" in app.row_menu.entrycget(0, "label")
+        row = app.rows[1]
+        row.note = "vecchia nota"
+        app.tree.selection_set(str(id(row)))
+        root.update()
+        app.row_menu.invoke(0)                       # come scegliere la voce dal menu
+        assert app.busy
+        _pump(root, lambda: not app.busy)
+        assert row.note != "vecchia nota"            # cercato di nuovo
+        app.row_menu.invoke(3)                       # spunta / togli la spunta
+        assert not app.is_checked(row)
+    finally:
+        app.quit()

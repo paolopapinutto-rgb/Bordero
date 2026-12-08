@@ -170,6 +170,18 @@ class App:
         self.tree.bind("<Delete>", lambda e: self.remove_selected())
         self.tree.bind("<space>", lambda e: self.toggle_selected())
         self.tree.bind("<Button-1>", self._on_click, add="+")
+        # menu del tasto destro (sul Mac anche Ctrl+clic e il tasto 2)
+        self.row_menu = tk.Menu(self.tree, tearoff=False, bg=C["panel"], fg=C["fg"],
+                                activebackground=C["sel"], activeforeground="#ffffff",
+                                disabledforeground=C["dim"], font=F)
+        self.row_menu.add_command(label="↻  Ripeti scansione", command=self.research_selected)
+        self.row_menu.add_command(label="✨  Chiedi a Gemini", command=self.ask_gemini)
+        self.row_menu.add_separator()
+        self.row_menu.add_command(label="☑  Spunta / togli la spunta", command=self.toggle_selected)
+        self.row_menu.add_command(label="Togli dalla lista", command=self.remove_selected)
+        for seq in ("<Button-3>",) + (("<Button-2>", "<Control-Button-1>")
+                                      if sys.platform == "darwin" else ()):
+            self.tree.bind(seq, self._on_right_click)
         self.tree.bind("<Double-1>", lambda e: self.e_comp.focus_set())
 
         ed = ttk.Frame(r, style="Panel.TFrame", padding=(10, 8))
@@ -642,6 +654,25 @@ class App:
     def toggle_all(self):
         """Clic sull'intestazione «✓»: spunta tutti, o li toglie tutti se erano già tutti spuntati."""
         self.set_checked(self.rows, len(self.checked_rows()) != len(self.rows))
+
+    def _on_right_click(self, e):
+        """Tasto destro su un brano: lo seleziona (se non lo era già) e apre il menu."""
+        iid = self.tree.identify_row(e.y)
+        if not iid:
+            return
+        if iid not in self.tree.selection():
+            self.tree.selection_set(iid)
+            self.tree.focus(iid)
+        busy = "disabled" if self.busy else "normal"
+        one = len(self.tree.selection()) == 1
+        self.row_menu.entryconfigure(0, state=busy)
+        self.row_menu.entryconfigure(1, state=busy if one else "disabled")
+        self.row_menu.entryconfigure(4, state=busy)
+        try:
+            self.row_menu.tk_popup(e.x_root, e.y_root)
+        finally:
+            self.row_menu.grab_release()
+        return "break"
 
     def _on_click(self, e):
         if self.tree.identify_region(e.x, e.y) == "cell" and self.tree.identify_column(e.x) == "#1":
