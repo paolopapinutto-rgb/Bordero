@@ -47,4 +47,20 @@ class FakeFetch:
             return {"results": [{"id": i, "type": "release", "title": RELEASES[i]["title"]} for i in ids]}
         if u.path.startswith("/releases/"):
             return RELEASES[int(u.path.rsplit("/", 1)[1])]
+        if u.path == "/oauth/identity":
+            return {"id": 1, "username": "paolo_dj"}
         raise AssertionError(url)
+
+
+class RejectFetch:
+    """Discogs che rifiuta il token, come quello vero (401 con un messaggio JSON)."""
+
+    def __init__(self):
+        self.urls = []
+
+    def __call__(self, url):
+        import io
+        import urllib.error
+        self.urls.append(url)
+        raise urllib.error.HTTPError(url, 401, "Unauthorized", {}, io.BytesIO(
+            b'{"message": "You must authenticate to access this resource."}'))

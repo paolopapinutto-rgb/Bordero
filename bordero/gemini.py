@@ -10,6 +10,8 @@ import re
 import urllib.error
 import urllib.request
 
+from .store import log
+
 API = "https://generativelanguage.googleapis.com/v1beta"
 KEY_PAGE = "https://aistudio.google.com/apikey"
 
@@ -46,7 +48,21 @@ _SKIP = ("lite", "image", "tts", "audio", "live", "embedding", "exp", "vision", 
 
 
 class GeminiError(Exception):
-    pass
+    def __init__(self, msg, key_problem=False):
+        super().__init__(msg)
+        self.key_problem = key_problem
+
+
+def _google_error(e):
+    """(messaggio, stato) dall'errore JSON di Google, per esempio
+    ("API key not valid. Please pass a valid API key.", "INVALID_ARGUMENT")."""
+    try:
+        d = json.loads(e.read().decode("utf-8", "replace"))
+        err = d.get("error", {}) if isinstance(d, dict) else {}
+        reasons = " ".join(x.get("reason", "") for x in err.get("details", []) if isinstance(x, dict))
+        return str(err.get("message", ""))[:300], f"{err.get('status', '')} {reasons}".strip()
+    except Exception:  # noqa: BLE001
+        return "", ""
 
 
 def _default_fetch(req):
@@ -68,14 +84,27 @@ class Client:
         try:
             return json.loads(self.fetch(req).decode("utf-8"))
         except urllib.error.HTTPError as e:
-            if e.code in (400, 401, 403):
-                raise GeminiError("Gemini non accetta la chiave: controllala in Altro → Impostazioni.")
+            msg, status = _google_error(e)
+            log(f"Gemini {e.code} su {path.split('?')[0]}: {status} {msg}")
+            detail = f"\n\nRisposta di Google: {msg}" if msg else ""
+            key_bad = "API_KEY" in status or "api key" in msg.lower() or \
+                (e.code in (401, 403) and not msg) or "PERMISSION_DENIED" in status
+            if key_bad:
+                raise GeminiError("Gemini non accetta la chiave: controllala in Altro → "
+                                  "Impostazioni con «Prova Gemini»." + detail, key_problem=True)
             if e.code == 429:
                 raise GeminiError("Gemini: limite gratuito raggiunto per ora. Riprova più tardi "
-                                  "(si azzera ogni giorno).")
-            raise GeminiError(f"Gemini non risponde (errore {e.code}). Riprova più tardi.")
+                                  "(si azzera ogni giorno)." + detail)
+            raise GeminiError(f"Gemini ha risposto con un errore ({e.code})." + detail)
         except (urllib.error.URLError, OSError, ValueError) as e:
+            log(f"Gemini non raggiungibile: {e}")
             raise GeminiError(f"Gemini non raggiungibile: controlla la connessione ({e}).")
+
+    def check(self):
+        """Per «Prova Gemini»: il modello che verrà usato (solleva GeminiError se la chiave
+        non va)."""
+        self.model = None
+        return self.pick_model()
 
     def pick_model(self):
         """Il modello «flash» più recente tra quelli disponibili per la chiave (i nomi cambiano
@@ -112,15 +141,23 @@ class Client:
         try:
             data = self._call(f"/models/{self.pick_model()}:generateContent", body)
         except GeminiError as e:
-            if web and "chiave" in str(e):       # 400: forse la ricerca web non è ammessa qui
+            # la ricerca web può non essere ammessa per quel modello o quella chiave: si
+            # riprova senza (ma non se il problema è la chiave o il limite raggiunto)
+            if web and not e.key_problem and "limite" not in str(e):
+                log("Gemini: riprovo senza ricerca web")
                 return self.correct(title, artist, web=False)
             raise
         try:
+            if not data.get("candidates"):
+                why = (data.get("promptFeedback") or {}).get("blockReason", "")
+                log(f"Gemini: nessuna risposta {why} {str(data)[:300]}")
+                raise GeminiError("Gemini non ha dato una risposta" + (f" ({why})." if why else "."))
             cand = data["candidates"][0]
             text = "".join(p.get("text", "") for p in cand["content"]["parts"])
             m = re.search(r"\{.*\}", text, re.S)
             res = json.loads(m.group(0) if m else text)
         except (KeyError, IndexError, ValueError, TypeError, AttributeError):
+            log(f"Gemini: risposta non capita: {str(data)[:500]}")
             raise GeminiError("Gemini ha dato una risposta che non capisco. Riprova.")
         out = {k: " ".join(str(res.get(k, "") or "").split()) for k in SCHEMA["properties"]}
         out["title"] = out["title"] or title

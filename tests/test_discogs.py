@@ -2,6 +2,8 @@
 import os
 import sys
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
 from bordero import discogs  # noqa: E402
@@ -64,3 +66,18 @@ def test_same_title_other_artist_is_skipped():
     c, _ = _client()
     res = discogs.lookup(c, "Ball and Chain", "Janis Joplin", 300)
     assert res["composers"] == [] and res["discogs_release"] == ""
+
+
+def test_token_rifiutato_messaggio_e_registro(tmp_path):
+    """Token rifiutato: messaggio con il testo di Discogs, e la riga nel registro."""
+    import os
+
+    from fake_dg import RejectFetch
+    from bordero.musicbrainz import NetworkError
+    from bordero.store import log_path
+    dg = discogs.Client("sbagliato", None, fetch=RejectFetch(), interval=0)
+    with pytest.raises(NetworkError) as e:
+        discogs.lookup(dg, "Notte Bianca", "DJ Uno")
+    assert "token" in str(e.value) and "You must authenticate" in str(e.value)
+    assert os.path.exists(log_path())
+    assert "Discogs 401" in open(log_path(), encoding="utf-8").read()

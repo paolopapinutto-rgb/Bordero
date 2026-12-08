@@ -24,6 +24,28 @@ def data_dir():
 SOURCES = ("tag", "MusicBrainz", "Discogs", "a mano", "")
 
 
+def log_path():
+    return os.path.join(data_dir(), "registro.txt")
+
+
+def log(msg):
+    """Registro degli errori (registro.txt nella cartella dei dati): serve per capire cosa
+    rispondono Discogs, MusicBrainz e Gemini quando qualcosa non va."""
+    import datetime
+    try:
+        p = log_path()
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        if os.path.exists(p) and os.path.getsize(p) > 300_000:     # tiene solo la parte recente
+            with open(p, encoding="utf-8", errors="replace") as f:
+                old = f.read()[-150_000:]
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(old)
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S}  {msg}\n")
+    except OSError:
+        pass
+
+
 @dataclass
 class Row:
     path: str

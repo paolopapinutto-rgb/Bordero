@@ -19,6 +19,7 @@ import urllib.parse
 import urllib.request
 
 from . import __version__
+from .store import log
 from .text import clean_title, main_artist, similarity
 
 API = "https://musicbrainz.org/ws/2/"
@@ -100,19 +101,43 @@ class Client:
                     time.sleep(delay)
                     delay *= 2
                     continue
-                if e.code == 401:
-                    raise NetworkError(f"{self.service}: token non valido (controlla le impostazioni)") from e
-                raise NetworkError(f"{self.service} ha risposto {e.code}") from e
+                why = _error_text(e)
+                log(f"{self.service} {e.code} su {path}: {why}")
+                if e.code in (401, 403) and self.service == "Discogs":
+                    raise NetworkError("Discogs non accetta il token (errore "
+                                       f"{e.code}{': ' + why if why else ''}). Controllalo in "
+                                       "Altro → Impostazioni con «Prova Discogs».") from e
+                raise NetworkError(f"{self.service} ha risposto {e.code}"
+                                   f"{': ' + why if why else ''}") from e
             except (urllib.error.URLError, TimeoutError, OSError) as e:
                 if attempt < 2:
                     time.sleep(delay)
                     continue
-                raise NetworkError(f"{self.service} non raggiungibile: controlla internet") from e
+                log(f"{self.service} non raggiungibile ({path}): {e}")
+                raise NetworkError(f"{self.service} non raggiungibile: controlla internet ({e})") from e
         self.cache[url] = data
         self._dirty += 1
         if self._dirty >= 20:
             self.save()
         return data
+
+
+def _error_text(e):
+    """Il messaggio d'errore che il sito manda insieme al codice (JSON o testo), accorciato."""
+    try:
+        body = e.read().decode("utf-8", "replace")
+    except Exception:  # noqa: BLE001
+        return ""
+    try:
+        d = json.loads(body)
+        if isinstance(d, dict):
+            msg = d.get("message") or d.get("error") or ""
+            if isinstance(msg, dict):
+                msg = msg.get("message", "")
+            return str(msg)[:200]
+    except ValueError:
+        pass
+    return " ".join(body.split())[:200]
 
 
 def _q(s):

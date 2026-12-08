@@ -429,3 +429,46 @@ def test_chiedi_a_gemini(tmp_path, monkeypatch):
         assert row.composers and row.source == "MusicBrainz"
     finally:
         app.quit()
+
+
+def test_discogs_errore_non_blocca(tmp_path, monkeypatch):
+    """Discogs rifiuta il token: un avviso, la ricerca continua su MusicBrainz per tutti i
+    brani, la riga di stato finale lo dice; «Prova Discogs» mostra l'errore o il nome utente."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_dg import FakeFetch as DgFetch, RejectFetch
+    from fake_mb import FakeFetch
+    p = tmp_path / "serata.csv"
+    p.write_text("#;Title;Artist\n1;Brano ignoto;Nessuno\n2;Altro ignoto;Qualcuno\n"
+                 "3;Get Lucky;Daft Punk\n", encoding="utf-8")
+    root = _tk()
+    mem = Memory(str(tmp_path / "mem.json"))
+    mem.settings["discogs_token"] = "sbagliato"
+    app = gui.App(root, memory=mem, client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        app.dg_fetch = RejectFetch()
+        app._make_discogs()
+        assert app.dg is not None
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 3)
+        warns = []
+        monkeypatch.setattr(gui.messagebox, "showwarning", lambda *a, **k: warns.append(a))
+        app.search()
+        _pump(root, lambda: not app.busy and warns)
+        assert len(warns) == 1 and "token" in warns[0][1]
+        assert all(r.searched for r in app.rows)                       # nessun brano saltato
+        assert app.rows[2].composers                                   # MusicBrainz ha lavorato
+        assert "Discogs non ha funzionato" in app.v_status.get()
+        # «Prova Discogs»: errore con il token sbagliato, nome utente con quello giusto
+        w = app.show_settings()
+        test_dg, dres, test_gem, gres = app._settings_test
+        test_dg()
+        _pump(root, lambda: dres.cget("text").startswith("✗"), timeout=5)
+        assert "token" in dres.cget("text")
+        app.dg_fetch = DgFetch()
+        test_dg()
+        _pump(root, lambda: "paolo_dj" in dres.cget("text"), timeout=5)
+        w.destroy()
+    finally:
+        app.quit()

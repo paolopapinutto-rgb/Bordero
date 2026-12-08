@@ -1,6 +1,7 @@
 """Finestra di Borderò: cartelle → brani con autori → lista salvabile."""
 import os
 import queue
+import subprocess
 import sys
 import threading
 import tkinter as tk
@@ -131,6 +132,7 @@ class App:
         m.add_separator()
         item("⚙  Impostazioni", self.show_settings, busy_off=False)
         self._dg_item = m.index("end")
+        item("📄  Apri il registro degli errori", self.open_log, busy_off=False)
         item("ⓘ  Info", self.show_about, busy_off=False)
         more["menu"] = m
         self.menu = m
@@ -371,6 +373,7 @@ class App:
 
         def job():
             found = 0
+            dg_error = mb_error = ""
             self._post("progress", 0, len(todo))
             for i, row in enumerate(todo):
                 if self.cancel.is_set():
@@ -390,9 +393,20 @@ class App:
                         row.work_title, row.iswc = res["work_title"], res["iswc"]
                     # riserva: Discogs, se MusicBrainz non ha gli autori e c'è il token
                     if (res is None or not (res["composers"] or res["lyricists"])) and self.dg \
-                            and (force or not row.searched_dg):
+                            and not dg_error and (force or not row.searched_dg):
                         self._post("status", f"Cerco su Discogs {i + 1}/{len(todo)}: {row.title}…")
-                        dg = discogs.lookup(self.dg, q_title, q_artist, row.duration)
+                        try:
+                            dg = discogs.lookup(self.dg, q_title, q_artist, row.duration)
+                        except musicbrainz.NetworkError as e:
+                            # Discogs non va: lo si dice una volta e si continua senza
+                            dg_error = str(e)
+                            self._post("warn", dg_error + "\n\nLa ricerca continua solo su "
+                                       "MusicBrainz. I dettagli sono in Altro → Apri il registro "
+                                       "degli errori.")
+                            dg = None
+                    else:
+                        dg = None
+                    if dg is not None:
                         row.searched_dg = True
                         row.discogs_release = dg["discogs_release"] or row.discogs_release
                         if dg["composers"] or dg["lyricists"]:
@@ -404,7 +418,9 @@ class App:
                         else:
                             row.note = dg["note"]
                 except musicbrainz.NetworkError as e:
-                    self._post("status", str(e))
+                    mb_error = str(e)
+                    self._post("warn", mb_error + "\n\nLa ricerca si ferma qui. I dettagli sono in "
+                               "Altro → Apri il registro degli errori.")
                     break
                 if res is not None and (res["composers"] or res["lyricists"]):
                     if row.source != "tag" or force or self.v_all.get():
@@ -420,6 +436,10 @@ class App:
             hint = ""
             if self.dg is None and any(not (r.composers or r.lyricists) for r in todo):
                 hint = " · per cercare anche su Discogs aggiungi il token in ⚙ Impostazioni"
+            if dg_error:
+                hint += " · Discogs non ha funzionato (vedi il registro degli errori)"
+            if mb_error:
+                hint += " · ricerca interrotta: " + mb_error
             return f"Ricerca finita: autori trovati per {found} brani su {len(todo)}" + hint
         self._run(job, "Cerco gli autori…")
 
@@ -541,6 +561,8 @@ class App:
                     self.root.after(150, lambda m=msg: self._gemini_dialog(m[1], m[2]))
                 elif kind == "status":
                     self.v_status.set(msg[1])
+                elif kind == "warn":
+                    self.root.after(100, lambda m=msg: messagebox.showwarning(APP_NAME, m[1]))
                 elif kind == "progress":
                     self.pb.configure(maximum=max(1, msg[2]), value=msg[1])
                 elif kind == "done":
@@ -787,7 +809,8 @@ class App:
             try:
                 res = self._gemini.correct(row.title, row.artist)
             except gemini.GeminiError as e:
-                return str(e)
+                self._post("warn", str(e))
+                return str(e).split("\n")[0]
             self._post("gemini", row, res)
             return "Gemini ha risposto: controlla la proposta."
         self._run(job, f"Chiedo a Gemini (cerca anche su internet): {row.title}…")
@@ -879,8 +902,26 @@ class App:
         tok = tk.StringVar(value=self.memory.settings.get("discogs_token", ""))
         e = ttk.Entry(f, textvariable=tok, width=52)
         e.pack(fill="x")
-        ttk.Button(f, text="Apri la pagina dei token", command=lambda: webbrowser.open(
-            discogs.TOKEN_PAGE)).pack(anchor="w", pady=(6, 0))
+        drow = ttk.Frame(f)
+        drow.pack(fill="x", pady=(6, 0))
+        ttk.Button(drow, text="Apri la pagina dei token", command=lambda: webbrowser.open(
+            discogs.TOKEN_PAGE)).pack(side="left")
+        dres = ttk.Label(f, text="", style="Dim.TLabel", wraplength=480, justify="left")
+
+        def test_dg():
+            client = discogs.Client(tok.get(), fetch=self.dg_fetch, interval=0)
+
+            def fn():
+                if not client.token:
+                    raise RuntimeError("Scrivi prima il token.")
+                me = client.get("oauth/identity") or {}
+                return f"✓ Token valido (utente Discogs: {me.get('username', '?')})."
+
+            def done(msg, ok):
+                dres.configure(text=msg if ok else "✗ " + msg)
+            self._test_in_background(dres, fn, done)
+        ttk.Button(drow, text="Prova Discogs", command=test_dg).pack(side="left", padx=(6, 0))
+        dres.pack(anchor="w", pady=(4, 0))
 
         ttk.Label(f, text="Chiave di Gemini (facoltativa)", font=F_BOLD).pack(anchor="w", pady=(16, 0))
         ttk.Label(f, text="Serve per «Chiedi a Gemini» nel riquadro del brano: corregge titolo e "
@@ -896,6 +937,19 @@ class App:
         row.pack(fill="x", pady=(12, 0))
         ttk.Button(row, text="Apri Google AI Studio", command=lambda: webbrowser.open(
             gemini.KEY_PAGE)).pack(side="left")
+        gres = ttk.Label(f, text="", style="Dim.TLabel", wraplength=480, justify="left")
+
+        def test_gem():
+            def fn():
+                if not gkey.get().strip():
+                    raise RuntimeError("Scrivi prima la chiave.")
+                model = gemini.Client(gkey.get(), fetch=self.gemini_fetch).check()
+                return f"✓ Chiave valida (modello: {model})."
+
+            def done(msg, ok):
+                gres.configure(text=msg if ok else "✗ " + msg)
+            self._test_in_background(gres, fn, done)
+        ttk.Button(row, text="Prova Gemini", command=test_gem).pack(side="left", padx=(6, 0))
 
         def save():
             self.memory.settings["discogs_token"] = tok.get().strip()
@@ -907,11 +961,41 @@ class App:
             w.destroy()
         ttk.Button(row, text="Salva", style="Accent.TButton", command=save).pack(side="right")
         ttk.Button(row, text="Annulla", command=w.destroy).pack(side="right", padx=(0, 6))
+        gres.pack(anchor="w", pady=(4, 0))
         self._settings_win = w
         self._settings_save = save
         self._settings_token = tok
+        self._settings_test = (test_dg, dres, test_gem, gres)
         self._settings_gemini = gkey
         return w
+
+    def open_log(self):
+        from .store import log_path
+        p = log_path()
+        if not os.path.exists(p):
+            messagebox.showinfo(APP_NAME, "Nessun errore registrato finora.")
+            return
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(p)  # noqa: S606
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", p])
+            else:
+                subprocess.Popen(["xdg-open", p])
+        except OSError:
+            messagebox.showinfo(APP_NAME, f"Il registro è qui:\n{p}")
+
+    def _test_in_background(self, label, fn, done):
+        """Prova di Discogs o Gemini senza bloccare la finestra."""
+        label.configure(text="Provo…")
+
+        def work():
+            try:
+                msg, ok = fn(), True
+            except Exception as e:  # noqa: BLE001
+                msg, ok = str(e), False
+            self.root.after(0, lambda: done(msg, ok))
+        threading.Thread(target=work, daemon=True).start()
 
     def show_about(self):
         messagebox.showinfo(
