@@ -52,8 +52,8 @@ def test_correct_with_web_search():
     assert res["sources"] == [("discogs.com", "https://example.org/a"),
                               ("wikipedia.org", "https://example.org/b")]
     gen = f.reqs[-1]
-    assert c.model == "gemini-3.6-flash"                      # il «flash» più recente, non «lite»
-    assert gen.full_url.endswith("/models/gemini-3.6-flash:generateContent")
+    assert c.model == "gemini-2.5-flash"                      # gratuito e con la ricerca Google
+    assert gen.full_url.endswith("/models/gemini-2.5-flash:generateContent")
     assert gen.get_header("X-goog-api-key") == "chiave"       # chiave nell'intestazione, non nell'indirizzo
     assert "chiave" not in gen.full_url
     body = json.loads(gen.data)
@@ -92,3 +92,60 @@ def test_errors(code, words):
 def test_unreadable_answer():
     with pytest.raises(gemini.GeminiError):
         gemini.Client("k", fetch=Fake(text="non so"), model="m").correct("a", "b")
+
+
+class Quota:
+    """Google con limiti: «limit: 0» per un modello (solo a pagamento), e una volta il limite
+    al minuto con «retryDelay»."""
+
+    def __init__(self, paid=("gemini-2.5-flash",), per_minute_once=False):
+        self.paid, self.per_minute_once = set(paid), per_minute_once
+        self.reqs, self.hit = [], False
+
+    def __call__(self, req):
+        self.reqs.append(req)
+        if req.full_url.endswith("pageSize=200"):
+            return _resp({"models": [{"name": "models/" + m, "supportedGenerationMethods": ["generateContent"]}
+                                     for m in ("gemini-3.6-flash", "gemini-2.5-flash", "gemini-flash-latest")]})
+        model = req.full_url.split("/models/")[1].split(":")[0]
+        if model in self.paid or (self.per_minute_once and not self.hit):
+            self.hit = True
+            details = [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "7s"}] \
+                if model not in self.paid else []
+            body = json.dumps({"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "details": details,
+                                         "message": "You exceeded your current quota, please check your plan"
+                                                    " and billing details. limit: 0"}}).encode()
+            raise urllib.error.HTTPError(req.full_url, 429, "x", {}, io.BytesIO(body))
+        return _resp({"candidates": [{"content": {"parts": [{"text": json.dumps(ANSWER)}]}}]})
+
+
+def test_quota_passa_al_modello_successivo():
+    f = Quota(paid=("gemini-2.5-flash",))
+    c = gemini.Client("k", fetch=f)
+    c.sleep = lambda s: None
+    res = c.correct("Living on my own", "Freddi Mercury")
+    assert res["artist"] == "Freddie Mercury" and c.model == "gemini-flash-latest"
+    tried = [r.full_url.split("/models/")[1].split(":")[0] for r in f.reqs if r.data]
+    assert tried == ["gemini-2.5-flash", "gemini-2.5-flash", "gemini-flash-latest"]  # con e senza web
+
+
+def test_limite_al_minuto_aspetta_e_riprova():
+    f = Quota(paid=(), per_minute_once=True)
+    c = gemini.Client("k", fetch=f)
+    waits = []
+    c.sleep = waits.append
+    c.correct("Living on my own", "Freddi Mercury")
+    assert waits == [8.0] and c.model == "gemini-2.5-flash"
+
+
+def test_prova_gemini_fa_una_richiesta_vera():
+    f = Quota(paid=("gemini-2.5-flash",))
+    c = gemini.Client("k", fetch=f)
+    c.sleep = lambda s: None
+    assert c.check() == "gemini-flash-latest"
+    with pytest.raises(gemini.GeminiError) as e:
+        c2 = gemini.Client("k", fetch=Quota(paid=("gemini-3.6-flash", "gemini-2.5-flash",
+                                                  "gemini-flash-latest")))
+        c2.sleep = lambda s: None
+        c2.check()
+    assert "limite" in str(e.value) and "limit: 0" in str(e.value)
