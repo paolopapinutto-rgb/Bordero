@@ -12,7 +12,7 @@ from tkinter import filedialog, messagebox, ttk
 from . import APP_NAME, __version__, covers, csvlist, discogs, export, gemini, musicbrainz
 from .store import Memory, Row, data_dir, row_from_tags
 from .tags import read_tags, scan
-from .text import fmt_duration, join_names, split_names
+from .text import fmt_duration, join_names, norm, split_names
 
 # archivio delle opere SIAE: la ricerca si fa a mano (il sito non permette ricerche
 # automatiche), l'app copia il titolo da incollare
@@ -108,6 +108,7 @@ class App:
 
         self.v_sub = tk.BooleanVar(value=self.memory.settings.get("sottocartelle", True))
         self.v_all = tk.BooleanVar(value=self.memory.settings.get("cerca_tutti", False))
+        self.v_ai = tk.BooleanVar(value=self.memory.settings.get("gemini_auto", True))
         self.v_dg = tk.StringVar()
         more = ttk.Menubutton(tb, text="⋯  Altro")
         more.pack(side="right")
@@ -129,6 +130,8 @@ class App:
         m.add_checkbutton(label="Anche le sottocartelle", variable=self.v_sub)
         m.add_checkbutton(label="Cerca anche i brani che hanno già gli autori nei tag",
                           variable=self.v_all)
+        m.add_checkbutton(label="Usa Gemini per i brani che non si trovano (serve la chiave)",
+                          variable=self.v_ai)
         m.add_separator()
         item("⚙  Impostazioni", self.show_settings, busy_off=False)
         self._dg_item = m.index("end")
@@ -364,11 +367,19 @@ class App:
             return True
         if row.source == "a mano":
             return False
-        if self.v_all.get():
-            return not row.searched or (self.dg is not None and not row.searched_dg)
-        if row.composers or row.lyricists:
+        if (row.composers or row.lyricists) and not self.v_all.get():
             return False
-        return not row.searched or (self.dg is not None and not row.searched_dg)
+        ai = self.v_ai.get() and bool(self.memory.settings.get("gemini_key"))
+        return (not row.searched or (self.dg is not None and not row.searched_dg)
+                or (ai and not row.searched_ai and not (row.composers or row.lyricists)))
+
+    def _gemini_client(self):
+        key = self.memory.settings.get("gemini_key", "")
+        if not key:
+            return None
+        if self._gemini is None or self._gemini.key != key:
+            self._gemini = gemini.Client(key, fetch=self.gemini_fetch)
+        return self._gemini
 
     def search(self, rows=None, force=False):
         if self.busy:
@@ -383,62 +394,114 @@ class App:
                               "La lista è vuota: premi prima «1 Apri cartella».")
             return
 
+        gem = self._gemini_client() if self.v_ai.get() else None
+
         def job():
             found = 0
-            dg_error = mb_error = ""
+            err = {"dg": "", "mb": "", "ai": ""}
+
+            def has(r):
+                return r is not None and bool(r["composers"] or r["lyricists"])
+
+            def try_discogs(row, t, a, label):
+                """Discogs: risultato, o None se non c'è il token o se Discogs dà errore
+                (lo si dice una volta e si continua senza)."""
+                if self.dg is None or err["dg"]:
+                    return None
+                self._post("status", f"Cerco su Discogs {label}: {t}…")
+                try:
+                    return discogs.lookup(self.dg, t, a, row.duration)
+                except musicbrainz.NetworkError as e:
+                    err["dg"] = str(e)
+                    self._post("warn", err["dg"] + "\n\nLa ricerca continua senza Discogs. I "
+                               "dettagli sono in Altro → Apri il registro degli errori.")
+                    return None
+
+            def try_mb(row, t, a, label, rec=""):
+                self._post("status", f"Cerco su MusicBrainz {label}: {t}…")
+                return musicbrainz.lookup(self.client, t, a, row.duration, rec)
+
             self._post("progress", 0, len(todo))
             for i, row in enumerate(todo):
                 if self.cancel.is_set():
                     break
                 self._post("current", row)
+                label = f"{i + 1}/{len(todo)}"
                 # dopo «Chiedi a Gemini» si cerca con i nomi dell'opera originale (remix, cover)
                 q_title, q_artist = self._search_as.pop(id(row), (row.title, row.artist))
+                res, src, notes, found_note = None, "", [], ""
                 try:
-                    res, src = None, "MusicBrainz"
-                    if force or not row.searched:
-                        self._post("status", f"Cerco su MusicBrainz {i + 1}/{len(todo)}: {row.title}…")
-                        res = musicbrainz.lookup(self.client, q_title, q_artist, row.duration,
-                                                 row.mb_recording)
+                    # 1. Discogs
+                    if force or not row.searched_dg:
+                        dg = try_discogs(row, q_title, q_artist, label)
+                        if dg is not None:
+                            row.searched_dg = True
+                            row.discogs_release = dg["discogs_release"] or row.discogs_release
+                            if has(dg):
+                                res, src, found_note = dg, "Discogs", dg["note"]
+                                row.work_title = row.work_title or dg["work_title"]
+                            notes.append(dg["note"])
+                    # 2. MusicBrainz
+                    if not has(res) and (force or not row.searched):
+                        mb = try_mb(row, q_title, q_artist, label, row.mb_recording)
                         row.searched = True
-                        row.note = res["note"]
-                        row.mb_recording = res["mb_recording"] or row.mb_recording
-                        row.work_title, row.iswc = res["work_title"], res["iswc"]
-                    # riserva: Discogs, se MusicBrainz non ha gli autori e c'è il token
-                    if (res is None or not (res["composers"] or res["lyricists"])) and self.dg \
-                            and not dg_error and (force or not row.searched_dg):
-                        self._post("status", f"Cerco su Discogs {i + 1}/{len(todo)}: {row.title}…")
+                        row.mb_recording = mb["mb_recording"] or row.mb_recording
+                        row.work_title, row.iswc = mb["work_title"] or row.work_title, mb["iswc"]
+                        if has(mb):
+                            res, src, found_note = mb, "MusicBrainz", mb["note"]
+                        notes.append(mb["note"])
+                    # 3. Gemini: corregge titolo e artista (o trova l'opera originale) e si
+                    #    ricerca con quei nomi; gli autori arrivano sempre da Discogs/MusicBrainz
+                    if not has(res) and gem is not None and not err["ai"] and \
+                            (force or not row.searched_ai):
+                        self._post("status", f"Chiedo a Gemini {label}: {row.title}…")
                         try:
-                            dg = discogs.lookup(self.dg, q_title, q_artist, row.duration)
-                        except musicbrainz.NetworkError as e:
-                            # Discogs non va: lo si dice una volta e si continua senza
-                            dg_error = str(e)
-                            self._post("warn", dg_error + "\n\nLa ricerca continua solo su "
-                                       "MusicBrainz. I dettagli sono in Altro → Apri il registro "
-                                       "degli errori.")
-                            dg = None
-                    else:
-                        dg = None
-                    if dg is not None:
-                        row.searched_dg = True
-                        row.discogs_release = dg["discogs_release"] or row.discogs_release
-                        if dg["composers"] or dg["lyricists"]:
-                            res, src = dg, "Discogs"
-                            row.note = dg["note"]
-                            row.work_title = row.work_title or dg["work_title"]
-                        elif res is not None:
-                            row.note = res["note"] + " · " + dg["note"]
-                        else:
-                            row.note = dg["note"]
+                            corr = gem.correct(row.title, row.artist)
+                        except gemini.GeminiError as e:
+                            err["ai"] = str(e)
+                            self._post("warn", err["ai"] + "\n\nLa ricerca continua senza Gemini.")
+                            corr = None
+                        if corr is not None:
+                            row.searched_ai = True
+                            tries = []
+                            if corr["original_title"] or corr["original_artist"]:
+                                tries.append((corr["original_title"] or corr["title"],
+                                              corr["original_artist"] or corr["artist"]))
+                            tries.append((corr["title"], corr["artist"]))
+                            done = {(norm(q_title), norm(q_artist))}
+                            for t, a in tries:
+                                if (norm(t), norm(a)) in done or not t:
+                                    continue
+                                done.add((norm(t), norm(a)))
+                                got, where = try_discogs(row, t, a, label), "Discogs"
+                                if not has(got):
+                                    got, where = try_mb(row, t, a, label), "MusicBrainz"
+                                if has(got):
+                                    # trovati con i nomi suggeriti dall'AI: sempre da controllare
+                                    got = dict(got, confidence=min(got["confidence"], 0.8))
+                                    res, src = got, where
+                                    found_note = (f"cercato come «{t} — {a}» (nomi da Gemini) · "
+                                                  f"{got['note'] or 'autori da ' + where}")
+                                    break
+                            else:
+                                if len(done) > 1:
+                                    notes.append(f"Gemini: «{tries[-1][0]} — {tries[-1][1]}», "
+                                                 "non trovato neanche così")
+                                else:
+                                    notes.append("Gemini non ha corretto i nomi")
                 except musicbrainz.NetworkError as e:
-                    mb_error = str(e)
-                    self._post("warn", mb_error + "\n\nLa ricerca si ferma qui. I dettagli sono in "
-                               "Altro → Apri il registro degli errori.")
+                    err["mb"] = str(e)
+                    self._post("warn", err["mb"] + "\n\nLa ricerca si ferma qui. I dettagli sono "
+                               "in Altro → Apri il registro degli errori.")
                     break
-                if res is not None and (res["composers"] or res["lyricists"]):
+                if has(res):
+                    row.note = found_note
                     if row.source != "tag" or force or self.v_all.get():
                         row.composers, row.lyricists = res["composers"], res["lyricists"]
                         row.source, row.confidence = src, res["confidence"]
                     found += 1
+                elif notes:
+                    row.note = " · ".join(n for n in notes if n)
                 self.memory.put(row)
                 self._post("update", row)
                 self._post("progress", i + 1, len(todo))
@@ -448,10 +511,12 @@ class App:
             hint = ""
             if self.dg is None and any(not (r.composers or r.lyricists) for r in todo):
                 hint = " · per cercare anche su Discogs aggiungi il token in ⚙ Impostazioni"
-            if dg_error:
+            if err["dg"]:
                 hint += " · Discogs non ha funzionato (vedi il registro degli errori)"
-            if mb_error:
-                hint += " · ricerca interrotta: " + mb_error
+            if err["ai"]:
+                hint += " · Gemini non ha funzionato"
+            if err["mb"]:
+                hint += " · ricerca interrotta: " + err["mb"]
             return f"Ricerca finita: autori trovati per {found} brani su {len(todo)}" + hint
         self._run(job, "Cerco gli autori…")
 
@@ -834,8 +899,7 @@ class App:
                                    "AI Studio.\n\nAprire le impostazioni per aggiungerla?"):
                 self.show_settings()
             return
-        if self._gemini is None or self._gemini.key != key:
-            self._gemini = gemini.Client(key, fetch=self.gemini_fetch)
+        self._gemini_client()
         row = sel[0]
 
         def job():
@@ -957,8 +1021,9 @@ class App:
         dres.pack(anchor="w", pady=(4, 0))
 
         ttk.Label(f, text="Chiave di Gemini (facoltativa)", font=F_BOLD).pack(anchor="w", pady=(16, 0))
-        ttk.Label(f, text="Serve per «Chiedi a Gemini» nel riquadro del brano: corregge titolo e "
-                          "artista scritti male\ne trova l'opera originale di remix e cover, "
+        ttk.Label(f, text="«Cerca autori» la usa per i brani che Discogs e MusicBrainz non trovano, e "
+                          "c'è «Chiedi a Gemini»\nnel riquadro del brano: corregge titolo e "
+                          "artista scritti male e trova l'opera originale\ndi remix e cover, "
                           "cercando su internet. È gratuita entro i limiti di Google.\n\n"
                           "1. Premi «Apri Google AI Studio» ed entra con il tuo account Google.\n"
                           "2. Premi «Create API key» (o «Crea chiave API»).\n"
@@ -1046,7 +1111,8 @@ class App:
         self.memory.settings.update(ultima_cartella=self.last_dir, ultima_cartella_csv=self.last_csv_dir,
                                     sottocartelle=bool(self.v_sub.get()),
                                     cerca_tutti=bool(self.v_all.get()),
-                                    cerca_non_spuntati=bool(self.v_unchk.get()))
+                                    cerca_non_spuntati=bool(self.v_unchk.get()),
+                                    gemini_auto=bool(self.v_ai.get()))
         self.memory.settings.pop("cartelle", None)
         self.memory.save()
         self.client.save()

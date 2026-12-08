@@ -65,6 +65,7 @@ class Row:
     error: str = ""
     searched: bool = False       # già cercato su MusicBrainz
     searched_dg: bool = False    # già cercato su Discogs
+    searched_ai: bool = False    # già chiesto a Gemini (nella ricerca automatica)
     discogs_release: str = ""
     mtime: float = 0.0
     size: int = 0

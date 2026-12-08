@@ -1,5 +1,6 @@
 """Finestra: cartella → lista → ricerca autori (MusicBrainz finto) → correzione → salvataggio."""
 import gc
+import json
 import os
 import sys
 import time
@@ -502,5 +503,45 @@ def test_menu_tasto_destro(tmp_path, monkeypatch):
         assert row.note != "vecchia nota"            # cercato di nuovo
         app.row_menu.invoke(3)                       # spunta / togli la spunta
         assert not app.is_checked(row)
+    finally:
+        app.quit()
+
+
+def test_gemini_automatico(tmp_path, monkeypatch):
+    """«Cerca autori»: Discogs → MusicBrainz → Gemini. Con i nomi corretti da Gemini gli autori
+    arrivano da MusicBrainz, ma il brano resta giallo (da controllare). Il titolo nella lista
+    non cambia. Con l'opzione spenta Gemini non viene chiamato."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    from test_gemini import Fake
+    p = tmp_path / "serata.csv"
+    p.write_text("#;Title;Artist\n1;Get Lucky grid&edit;Daft Pank\n2;Get Lucky;Daft Punk\n",
+                 encoding="utf-8")
+    root = _tk()
+    mem = Memory(str(tmp_path / "mem.json"))
+    mem.settings["gemini_key"] = "chiave"
+    app = gui.App(root, memory=mem, client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        fake = Fake(answer={"title": "Get Lucky", "artist": "Daft Punk", "original_title": "",
+                            "original_artist": "", "note": "Corretto l'artista."})
+        app.gemini_fetch = fake
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 2)
+        app.v_ai.set(False)
+        app.search()
+        _pump(root, lambda: not app.busy)
+        typo, ok = app.rows
+        assert not typo.composers and not fake.reqs                  # spento: niente Gemini
+        assert ok.composers                                          # trovato senza Gemini
+        app.v_ai.set(True)
+        app.search()                                                 # solo il brano mancante
+        _pump(root, lambda: not app.busy)
+        assert typo.composers and typo.source == "MusicBrainz" and typo.searched_ai
+        assert typo.level == "giallo" and "nomi da Gemini" in typo.note
+        assert (typo.title, typo.artist) == ("Get Lucky grid&edit", "Daft Pank")
+        asked = [json.loads(r.data) for r in fake.reqs if r.data]
+        assert len(asked) == 1 and "Daft Pank" in asked[0]["contents"][0]["parts"][0]["text"]
     finally:
         app.quit()
