@@ -186,6 +186,7 @@ class App:
                                 disabledforeground=C["dim"], font=F)
         self.row_menu.add_command(label="↻  Ripeti scansione", command=self.research_selected)
         self.row_menu.add_command(label="✨  Chiedi a Gemini", command=self.ask_gemini)
+        self.row_menu.add_command(label="✓  Rendi attendibile (verde)", command=self.mark_trusted)
         self.row_menu.add_separator()
         self.row_menu.add_command(label="☑  Spunta / togli la spunta", command=self.toggle_selected)
         self.row_menu.add_command(label="Togli dalla lista", command=self.remove_selected)
@@ -730,6 +731,30 @@ class App:
         """Clic sull'intestazione «✓»: spunta tutti, o li toglie tutti se erano già tutti spuntati."""
         self.set_checked(self.rows, len(self.checked_rows()) != len(self.rows))
 
+    def mark_trusted(self):
+        """«Rendi attendibile»: hai controllato gli autori, il brano diventa verde. Vale come una
+        correzione a mano: le ricerche successive non lo toccano più."""
+        sel = self._selected_rows()
+        if not sel or self.busy:
+            return
+        ok = [r for r in sel if r.composers or r.lyricists]
+        if not ok:
+            messagebox.showinfo(APP_NAME, "Per renderlo verde servono gli autori: scrivili nel "
+                                "riquadro sotto e premi «Applica» (diventa verde da solo).")
+            return
+        for r in ok:
+            if r.source != "a mano":
+                was = r.source or "?"
+                r.note = f"confermato a mano (autori da {was})"
+                r.source, r.confidence = "a mano", 1.0
+            self.memory.put(r)
+            self._refresh_row(r)
+        self.memory.save()
+        self._on_select()
+        skipped = len(sel) - len(ok)
+        self.v_status.set(f"{len(ok)} brani resi attendibili" +
+                          (f" · {skipped} senza autori lasciati com'erano" if skipped else ""))
+
     def _on_right_click(self, e):
         """Tasto destro su un brano: lo seleziona (se non lo era già) e apre il menu."""
         iid = self.tree.identify_row(e.y)
@@ -742,7 +767,8 @@ class App:
         one = len(self.tree.selection()) == 1
         self.row_menu.entryconfigure(0, state=busy)
         self.row_menu.entryconfigure(1, state=busy if one else "disabled")
-        self.row_menu.entryconfigure(4, state=busy)
+        self.row_menu.entryconfigure(2, state=busy)
+        self.row_menu.entryconfigure(5, state=busy)
         try:
             self.row_menu.tk_popup(e.x_root, e.y_root)
         finally:

@@ -501,8 +501,22 @@ def test_menu_tasto_destro(tmp_path, monkeypatch):
         assert app.busy
         _pump(root, lambda: not app.busy)
         assert row.note != "vecchia nota"            # cercato di nuovo
-        app.row_menu.invoke(3)                       # spunta / togli la spunta
+        app.row_menu.invoke(4)                       # spunta / togli la spunta
         assert not app.is_checked(row)
+        # «Rendi attendibile»: il brano con autori diventa verde, quello senza resta com'è
+        lucky = app.rows[0]
+        infos = []
+        monkeypatch.setattr(gui.messagebox, "showinfo", lambda *a, **k: infos.append(a))
+        app.tree.selection_set([str(id(r)) for r in app.rows])
+        root.update()
+        app.row_menu.invoke(2)
+        assert lucky.level == "verde" and lucky.source == "a mano"
+        assert "confermato a mano" in lucky.note and row.level == "rosso" and not infos
+        assert "1 brani resi attendibili" in app.v_status.get()
+        app.tree.selection_set(str(id(row)))
+        root.update()
+        app.row_menu.invoke(2)                       # solo un brano senza autori: spiega
+        assert infos and row.level == "rosso"
     finally:
         app.quit()
 
