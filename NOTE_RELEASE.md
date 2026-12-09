@@ -1,6 +1,11 @@
-## Borderò 0.3.1
+## Borderò 0.4
 
-**Correzione Gemini:** «limite gratuito raggiunto» anche senza averlo usato. Ora si usa prima Gemini 2.5 Flash (gratuito, con la ricerca Google); se Google dice «limite» per un modello si passa al successivo, e sul limite al minuto si aspetta e si riprova. «Prova Gemini» fa una richiesta vera e dice quale modello ha risposto.
+**Novità:**
+- **Aggiornamento in un clic:** all'avvio Borderò controlla se c'è una versione nuova e propone «Aggiorna» (Windows: scarica e avvia l'installer; Mac: scarica lo zip giusto in Download e lo apre). Anche da Altro → Controlla aggiornamenti. *Dalla 0.3.1 o prima va scaricata a mano un'ultima volta.*
+- **Rendi attendibile (verde):** tasto destro sui brani che hai controllato.
+- **Impostazioni Token:** il menu mostra lo stato di tutti i token (Discogs ✓/✗ · Gemini ✓/✗).
+
+**Dalla 0.3.1 – correzione Gemini:** «limite gratuito raggiunto» anche senza averlo usato. Ora si usa prima Gemini 2.5 Flash (gratuito, con la ricerca Google); se Google dice «limite» per un modello si passa al successivo, e sul limite al minuto si aspetta e si riprova. «Prova Gemini» fa una richiesta vera e dice quale modello ha risposto.
 
 **Novità della 0.3:** ricerca nell'ordine Discogs → MusicBrainz → Gemini; Gemini anche automatico per i brani che non si trovano; errori dei siti finalmente visibili (prima venivano nascosti) e registro degli errori; «Prova Discogs» e «Prova Gemini» nelle Impostazioni; menu del tasto destro sul brano con «Ripeti scansione».
 
@@ -18,7 +23,7 @@ Legge i brani delle cartelle scelte e prepara l'elenco con titoli e autori per i
 - Brano selezionato: correzione a mano e, se non si trova niente, link a SIAE, MusicBrainz e Discogs.
 - Tasto destro sul brano: **Ripeti scansione**, Chiedi a Gemini, spunta, togli dalla lista.
 - **Chiedi a Gemini** (a richiesta, dal riquadro del brano o dal tasto destro): Gemini cerca su internet e corregge titolo e artista scritti male, e trova l'opera originale di remix e cover; poi la ricerca riparte con i nomi corretti. Gemini non fornisce gli autori. Serve una chiave gratuita di Google AI Studio (Altro → Impostazioni).
-- Nel menu «Altro»: aggiungere un'altra cartella, copertine, cercare di nuovo i selezionati, opzioni (anche «Usa Gemini per i brani che non si trovano»), impostazioni con «Prova Discogs» e «Prova Gemini», registro degli errori.
+- Nel menu «Altro»: aggiungere un'altra cartella, copertine, cercare di nuovo i selezionati, opzioni (anche «Usa Gemini per i brani che non si trovano»), Impostazioni Token con «Prova Discogs» e «Prova Gemini», registro degli errori, controllo degli aggiornamenti.
 - I file audio non vengono modificati (tranne le copertine, se lo chiedi).
 
 **Windows:** `Bordero_Windows_Setup.exe` (installer) o `Bordero_Windows.zip` (portatile, senza installazione).
