@@ -1106,12 +1106,15 @@ class App:
         w.title("Archivio brani sicuri")
         w.configure(bg=C["bg"])
         w.transient(self.root)
-        w.geometry("860x480")
         f = ttk.Frame(w, padding=12)
         f.pack(fill="both", expand=True)
+        # i pulsanti si impacchettano per primi, in fondo: restano interi anche se la finestra
+        # è piccola o lo schermo di Windows ingrandisce il testo (125%, 150%)
+        bt = ttk.Frame(f)
+        bt.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Label(f, text="Brani confermati a mano: quando ricompaiono, da qualunque cartella o CSV, "
                           "sono subito verdi e non vengono cercati di nuovo.",
-                  style="Dim.TLabel").pack(anchor="w")
+                  style="Dim.TLabel", wraplength=780, justify="left").pack(anchor="w")
         top = ttk.Frame(f)
         top.pack(fill="x", pady=(8, 6))
         ttk.Label(top, text="Cerca:").pack(side="left")
@@ -1120,10 +1123,10 @@ class App:
         v_n = tk.StringVar()
         ttk.Label(top, textvariable=v_n, style="Dim.TLabel").pack(side="right")
         cols = ("title", "artist", "comp", "lyr", "saved")
-        tv = ttk.Treeview(f, columns=cols, show="headings", selectmode="extended", height=14)
+        tv = ttk.Treeview(f, columns=cols, show="headings", selectmode="extended", height=12)
         for c, t, wd in (("title", "Titolo", 200), ("artist", "Artista", 150),
                          ("comp", "Compositori", 200), ("lyr", "Autori del testo", 160),
-                         ("saved", "Confermato il", 90)):
+                         ("saved", "Confermato il", 120)):
             tv.heading(c, text=t)
             tv.column(c, width=wd, stretch=c != "saved")
         tv.pack(fill="both", expand=True)
@@ -1181,14 +1184,14 @@ class App:
                 return
             fill()
             messagebox.showinfo("Archivio brani sicuri", f"{n} voci importate.", parent=w)
-        bt = ttk.Frame(f)
-        bt.pack(fill="x", pady=(8, 0))
         ttk.Button(bt, text="Togli dall'archivio", command=remove).pack(side="left")
         ttk.Button(bt, text="Esporta…", command=do_export).pack(side="left", padx=(12, 0))
         ttk.Button(bt, text="Importa…", command=do_import).pack(side="left", padx=(6, 0))
         ttk.Button(bt, text="Chiudi", command=w.destroy).pack(side="right")
         tv.bind("<Delete>", lambda e: remove())
         fill()
+        w.update_idletasks()
+        w.minsize(min(w.winfo_reqwidth(), 900), w.winfo_reqheight())
         self._archive_ui = (w, v_q, tv, v_n, remove, do_export, do_import)
         return w
 

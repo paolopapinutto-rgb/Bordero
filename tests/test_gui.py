@@ -788,6 +788,12 @@ def test_finestra_archivio(tmp_path, monkeypatch):
         w = app.show_archive()
         w, v_q, tv, v_n, remove, do_export, do_import = app._archive_ui
         assert len(tv.get_children()) == 2 and v_n.get() == "2 brani"   # alias: una riga sola
+        # i pulsanti in fondo devono stare interi dentro la finestra
+        root.update()
+        close = next(b for b in w.winfo_children()[0].winfo_children()[0].winfo_children()
+                     if b.cget("text") == "Chiudi")
+        assert close.winfo_rooty() + close.winfo_height() <= w.winfo_rooty() + w.winfo_height()
+        _shot(w, "finestra_archivio.png")
         v_q.set("modugno")
         root.update()
         assert len(tv.get_children()) == 1
