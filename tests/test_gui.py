@@ -545,3 +545,39 @@ def test_gemini_automatico(tmp_path, monkeypatch):
         assert len(asked) == 1 and "Daft Pank" in asked[0]["contents"][0]["parts"][0]["text"]
     finally:
         app.quit()
+
+
+def test_aggiornamenti(tmp_path, monkeypatch):
+    """«Controlla aggiornamenti»: avviso con le novità; «Salta questa versione» la nasconde
+    al controllo automatico ma non a quello dal menu."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    from test_updater import fetch_of, release
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0), auto_update=False)
+    try:
+        infos = []
+        monkeypatch.setattr(gui.messagebox, "showinfo", lambda *a, **k: infos.append(a))
+        app.update_fetch = fetch_of(release(f"v{gui.__version__}"))
+        app.check_updates(manual=True)
+        _pump(root, lambda: infos, timeout=5)
+        assert "ultima versione" in infos[-1][1]
+        app.update_fetch = fetch_of(release("v99.0"))
+        app.check_updates(manual=True)
+        _pump(root, lambda: getattr(app, "_update_win", None) is not None, timeout=5)
+        w = app._update_win
+        skip = next(b for b in w.winfo_children()[0].winfo_children()[-1].winfo_children()
+                    if b.cget("text") == "Salta questa versione")
+        skip.invoke()
+        assert app.memory.settings["salta_versione"] == "99.0" and not w.winfo_exists()
+        app._update_win = None
+        app.check_updates(manual=False)                 # automatico: saltata, niente avviso
+        t = time.time()
+        while time.time() - t < 1.5:
+            root.update()
+            time.sleep(0.02)
+        assert app._update_win is None
+    finally:
+        app.quit()

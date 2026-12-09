@@ -9,7 +9,7 @@ import urllib.parse
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, __version__, covers, csvlist, discogs, export, gemini, musicbrainz
+from . import APP_NAME, __version__, covers, csvlist, discogs, export, gemini, musicbrainz, updater
 from .store import Memory, Row, data_dir, row_from_tags
 from .tags import read_tags, scan
 from .text import fmt_duration, join_names, norm, split_names
@@ -29,7 +29,9 @@ F_BOLD = (FAMILY, 10, "bold")
 
 
 class App:
-    def __init__(self, root, memory=None, client=None):
+    def __init__(self, root, memory=None, client=None, auto_update=None):
+        # controllo degli aggiornamenti all'avvio: sì nell'app vera, no nei test
+        auto_update = memory is None if auto_update is None else auto_update
         self.root = root
         root.title(f"{APP_NAME} {__version__} – Autori dei brani")
         root.configure(bg=C["bg"])
@@ -38,6 +40,8 @@ class App:
         self.client = client or musicbrainz.Client(os.path.join(data_dir(), "musicbrainz_cache.json"))
         self.dg_fetch = None              # per i test: risposte finte di Discogs
         self.gemini_fetch = None          # per i test: risposte finte di Gemini
+        self.update_fetch = None          # per i test: risposte finte di GitHub
+        self.update_opener = None
         self._gemini = None
         self._search_as = {}              # id(brano) → (titolo, artista) da usare nella ricerca
         self.dg = None
@@ -55,6 +59,8 @@ class App:
         self._build()
         root.protocol("WM_DELETE_WINDOW", self.quit)
         root.after(80, self._tick)
+        if auto_update:
+            root.after(2500, lambda: self.check_updates(manual=False))
 
     # ------------------------------------------------------------------ aspetto
     def _style(self):
@@ -135,6 +141,7 @@ class App:
         m.add_separator()
         item("⚙  Impostazioni", self.show_settings, busy_off=False)
         self._dg_item = m.index("end")
+        item("⬇  Controlla aggiornamenti", lambda: self.check_updates(manual=True), busy_off=False)
         item("📄  Apri il registro degli errori", self.open_log, busy_off=False)
         item("ⓘ  Info", self.show_about, busy_off=False)
         more["menu"] = m
@@ -1066,6 +1073,98 @@ class App:
         self._settings_test = (test_dg, dres, test_gem, gres)
         self._settings_gemini = gkey
         return w
+
+    # ------------------------------------------------------------------ aggiornamenti
+    def check_updates(self, manual=False):
+        """In sottofondo: c'è una versione più nuova su GitHub? All'avvio non disturba se non
+        c'è niente (o se la versione è stata saltata); dal menu dice sempre com'è andata."""
+        def work():
+            try:
+                info = updater.check(fetch=self.update_fetch)
+            except updater.UpdateError as e:
+                if manual:
+                    self._post("warn", str(e))
+                return
+            self._post("call", lambda: self._update_offer(info, manual))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_offer(self, info, manual):
+        if info is None:
+            if manual:
+                messagebox.showinfo(APP_NAME, f"Hai già l'ultima versione ({__version__}).")
+            return None
+        if not manual and self.memory.settings.get("salta_versione") == info["version"]:
+            return None
+        w = tk.Toplevel(self.root)
+        w.title("Aggiornamento disponibile")
+        w.configure(bg=C["bg"])
+        w.transient(self.root)
+        f = ttk.Frame(w, padding=16)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text=f"È disponibile {APP_NAME} {info['version']}  (hai la {__version__})",
+                  font=F_BOLD).pack(anchor="w")
+        notes = info["notes"].replace("**", "").replace("## ", "").strip()
+        if len(notes) > 900:
+            notes = notes[:900].rsplit("\n", 1)[0] + "\n…"
+        ttk.Label(f, text=notes, style="Dim.TLabel", wraplength=560, justify="left").pack(
+            anchor="w", pady=(8, 10))
+        how = ("Si scarica l'installer e si avvia; Borderò si chiude per lasciarlo lavorare."
+               if sys.platform.startswith("win") else
+               "Si scarica lo zip nella cartella Download e si apre: trascina la nuova "
+               "Bordero.app in Applicazioni, sostituendo quella vecchia."
+               if sys.platform == "darwin" else "Si apre la pagina della versione nuova.")
+        ttk.Label(f, text=how, style="Dim.TLabel", wraplength=560, justify="left").pack(anchor="w")
+        bt = ttk.Frame(f)
+        bt.pack(fill="x", pady=(12, 0))
+
+        def skip():
+            self.memory.settings["salta_versione"] = info["version"]
+            self.memory.save()
+            w.destroy()
+
+        def go():
+            w.destroy()
+            self.install_update(info)
+        ttk.Button(bt, text="Salta questa versione", command=skip).pack(side="left")
+        ttk.Button(bt, text="Più tardi", command=w.destroy).pack(side="right")
+        ttk.Button(bt, text="Aggiorna", style="Accent.TButton", command=go).pack(
+            side="right", padx=(0, 6))
+        self._update_win = w
+        return w
+
+    def install_update(self, info):
+        if not info.get("url"):
+            webbrowser.open(info["page"])
+            return
+        if self.busy:
+            messagebox.showinfo(APP_NAME, "Aspetta che finisca la ricerca, poi riprova.")
+            return
+
+        def job():
+            def prog(done, total):
+                if total:
+                    self._post("progress", done, total)
+            try:
+                path = updater.download(info["url"], info["name"], prog,
+                                        opener=self.update_opener)
+            except updater.UpdateError as e:
+                self._post("warn", str(e) + "\n\nPuoi scaricarla a mano dalla pagina delle "
+                           "versioni (si apre ora).")
+                self._post("call", lambda: webbrowser.open(info["page"]))
+                return "Aggiornamento non riuscito."
+            self._post("call", lambda: self._after_download(path))
+            return "Aggiornamento scaricato."
+        self._run(job, f"Scarico {APP_NAME} {info['version']}…")
+
+    def _after_download(self, path):
+        try:
+            updater.launch(path)
+        except OSError as e:
+            messagebox.showwarning(APP_NAME, f"Il file è stato scaricato qui:\n{path}\n\n"
+                                   f"Non riesco ad aprirlo ({e}): aprilo tu.")
+            return
+        if sys.platform.startswith("win"):
+            self.quit()                    # l'installer deve poter sostituire i file
 
     def open_log(self):
         from .store import log_path
