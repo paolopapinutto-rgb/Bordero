@@ -616,3 +616,42 @@ def test_impostazioni_token_stato(tmp_path):
         assert "Discogs ✓" in label() and "Gemini ✓" in label()
     finally:
         app.quit()
+
+
+def test_genius_dopo_musicbrainz(tmp_path, monkeypatch):
+    """Genius dopo Discogs e MusicBrainz: autori trovati, brano giallo, link alla pagina."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_genius import FakeFetch as GnFetch
+    from fake_mb import FakeFetch
+    p = tmp_path / "serata.csv"
+    p.write_text("#;Title;Artist\n1;Two heads are bitter than one;Cube\n", encoding="utf-8")
+    root = _tk()
+    mem = Memory(str(tmp_path / "mem.json"))
+    mem.settings["genius_token"] = "tok"
+    app = gui.App(root, memory=mem, client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        app.genius_fetch = GnFetch()
+        app._make_discogs()
+        assert "Genius ✓" in app.menu.entrycget(app._dg_item, "label")
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 1)
+        app.search()
+        _pump(root, lambda: not app.busy)
+        row = app.rows[0]
+        assert row.source == "Genius" and row.composers == ["Ginko", "Naxos"]
+        assert row.level == "giallo" and row.searched and row.searched_genius
+        opened = []
+        monkeypatch.setattr(gui.webbrowser, "open", lambda u: opened.append(u))
+        app.tree.selection_set(str(id(row)))
+        root.update()
+        app.open_genius()
+        assert opened == ["https://genius.com/Cube-two-heads"]
+        w = app.show_settings()
+        gntok, test_gn, gnres = app._settings_genius
+        test_gn()
+        _pump(root, lambda: gnres.cget("text").startswith("✓"), timeout=5)
+        w.destroy()
+    finally:
+        app.quit()

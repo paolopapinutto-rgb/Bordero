@@ -103,10 +103,10 @@ class Client:
                     continue
                 why = _error_text(e)
                 log(f"{self.service} {e.code} su {path}: {why}")
-                if e.code in (401, 403) and self.service == "Discogs":
-                    raise NetworkError("Discogs non accetta il token (errore "
+                if e.code in (401, 403) and self.service in ("Discogs", "Genius"):
+                    raise NetworkError(f"{self.service} non accetta il token (errore "
                                        f"{e.code}{': ' + why if why else ''}). Controllalo in "
-                                       "Altro → Impostazioni Token con «Prova Discogs».") from e
+                                       f"Altro → Impostazioni Token con «Prova {self.service}».") from e
                 raise NetworkError(f"{self.service} ha risposto {e.code}"
                                    f"{': ' + why if why else ''}") from e
             except (urllib.error.URLError, TimeoutError, OSError) as e:

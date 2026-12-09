@@ -9,7 +9,8 @@ import urllib.parse
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-from . import APP_NAME, __version__, covers, csvlist, discogs, export, gemini, musicbrainz, updater
+from . import (APP_NAME, __version__, covers, csvlist, discogs, export, gemini, genius,
+               musicbrainz, updater)
 from .store import Memory, Row, data_dir, row_from_tags
 from .tags import read_tags, scan
 from .text import fmt_duration, join_names, norm, split_names
@@ -39,6 +40,8 @@ class App:
         self.memory = memory or Memory()
         self.client = client or musicbrainz.Client(os.path.join(data_dir(), "musicbrainz_cache.json"))
         self.dg_fetch = None              # per i test: risposte finte di Discogs
+        self.genius_fetch = None          # per i test: risposte finte di Genius
+        self.gn = None
         self.gemini_fetch = None          # per i test: risposte finte di Gemini
         self.update_fetch = None          # per i test: risposte finte di GitHub
         self.update_opener = None
@@ -223,6 +226,7 @@ class App:
         ttk.Label(self.links, text="Non trovato? Controlla su:", style="PDim.TLabel").pack(side="left")
         for i, (text, cmd) in enumerate((("SIAE", self.check_siae), ("MusicBrainz", self.open_mb),
                                          ("Discogs", self.open_discogs),
+                                         ("Genius", self.open_genius),
                                          ("✨ Chiedi a Gemini", self.ask_gemini))):
             if i:
                 ttk.Label(self.links, text="·", style="PDim.TLabel").pack(side="left", padx=4)
@@ -360,6 +364,9 @@ class App:
         tok = self.memory.settings.get("discogs_token", "")
         self.dg = discogs.Client(tok, os.path.join(data_dir(), "discogs_cache.json"),
                                  fetch=self.dg_fetch) if tok else None
+        gtok = self.memory.settings.get("genius_token", "")
+        self.gn = genius.Client(gtok, os.path.join(data_dir(), "genius_cache.json"),
+                                fetch=self.genius_fetch) if gtok else None
         if hasattr(self, "v_dg"):
             self._update_dg_label()
 
@@ -371,7 +378,8 @@ class App:
             gem = bool(self.memory.settings.get("gemini_key"))
             self.menu.entryconfigure(
                 self._dg_item, label="⚙  Impostazioni Token   (Discogs " +
-                ("✓" if self.dg else "✗") + " · Gemini " + ("✓" if gem else "✗") + ")")
+                ("✓" if self.dg else "✗") + " · Genius " + ("✓" if self.gn else "✗") +
+                " · Gemini " + ("✓" if gem else "✗") + ")")
 
     def _needs(self, row, force=False):
         if force:
@@ -381,8 +389,10 @@ class App:
         if (row.composers or row.lyricists) and not self.v_all.get():
             return False
         ai = self.v_ai.get() and bool(self.memory.settings.get("gemini_key"))
+        missing = not (row.composers or row.lyricists)
         return (not row.searched or (self.dg is not None and not row.searched_dg)
-                or (ai and not row.searched_ai and not (row.composers or row.lyricists)))
+                or (self.gn is not None and not row.searched_genius and missing)
+                or (ai and not row.searched_ai and missing))
 
     def _gemini_client(self):
         key = self.memory.settings.get("gemini_key", "")
@@ -409,7 +419,7 @@ class App:
 
         def job():
             found = 0
-            err = {"dg": "", "mb": "", "ai": ""}
+            err = {"dg": "", "mb": "", "ai": "", "gn": ""}
 
             def has(r):
                 return r is not None and bool(r["composers"] or r["lyricists"])
@@ -426,6 +436,17 @@ class App:
                     err["dg"] = str(e)
                     self._post("warn", err["dg"] + "\n\nLa ricerca continua senza Discogs. I "
                                "dettagli sono in Altro → Apri il registro degli errori.")
+                    return None
+
+            def try_genius(row, t, a, label):
+                if self.gn is None or err["gn"]:
+                    return None
+                self._post("status", f"Cerco su Genius {label}: {t}…")
+                try:
+                    return genius.lookup(self.gn, t, a, row.duration)
+                except musicbrainz.NetworkError as e:
+                    err["gn"] = str(e)
+                    self._post("warn", err["gn"] + "\n\nLa ricerca continua senza Genius.")
                     return None
 
             def try_mb(row, t, a, label, rec=""):
@@ -461,7 +482,16 @@ class App:
                         if has(mb):
                             res, src, found_note = mb, "MusicBrainz", mb["note"]
                         notes.append(mb["note"])
-                    # 3. Gemini: corregge titolo e artista (o trova l'opera originale) e si
+                    # 3. Genius
+                    if not has(res) and (force or not row.searched_genius):
+                        gn = try_genius(row, q_title, q_artist, label)
+                        if gn is not None:
+                            row.searched_genius = True
+                            row.genius_url = gn["genius_url"] or row.genius_url
+                            if has(gn):
+                                res, src, found_note = gn, "Genius", gn["note"]
+                            notes.append(gn["note"])
+                    # 4. Gemini: corregge titolo e artista (o trova l'opera originale) e si
                     #    ricerca con quei nomi; gli autori arrivano sempre da Discogs/MusicBrainz
                     if not has(res) and gem is not None and not err["ai"] and \
                             (force or not row.searched_ai):
@@ -487,6 +517,8 @@ class App:
                                 got, where = try_discogs(row, t, a, label), "Discogs"
                                 if not has(got):
                                     got, where = try_mb(row, t, a, label), "MusicBrainz"
+                                if not has(got):
+                                    got, where = try_genius(row, t, a, label), "Genius"
                                 if has(got):
                                     # trovati con i nomi suggeriti dall'AI: sempre da controllare
                                     got = dict(got, confidence=min(got["confidence"], 0.8))
@@ -519,11 +551,15 @@ class App:
             self.client.save()
             if self.dg:
                 self.dg.save()
+            if self.gn:
+                self.gn.save()
             hint = ""
             if self.dg is None and any(not (r.composers or r.lyricists) for r in todo):
                 hint = " · per cercare anche su Discogs aggiungi il token in ⚙ Impostazioni Token"
             if err["dg"]:
                 hint += " · Discogs non ha funzionato (vedi il registro degli errori)"
+            if err["gn"]:
+                hint += " · Genius non ha funzionato"
             if err["ai"]:
                 hint += " · Gemini non ha funzionato"
             if err["mb"]:
@@ -874,6 +910,15 @@ class App:
             q = f"{main_artist(r.artist)} {clean_title(r.title)}".strip()
             webbrowser.open("https://www.discogs.com/search/?type=all&q=" + urllib.parse.quote(q))
 
+    def open_genius(self):
+        """Pagina Genius del brano: quella trovata, oppure la ricerca titolo + artista."""
+        sel = self._selected_rows()
+        if len(sel) != 1:
+            messagebox.showinfo("Controlla su Genius", "Seleziona prima un brano nella lista.")
+            return
+        r = sel[0]
+        webbrowser.open(r.genius_url or genius.search_url(r.title, r.artist))
+
     def check_siae(self):
         """Il repertorio SIAE non si può leggere in automatico: si apre l'Archivio Opere e si
         copia il titolo pulito (senza «Radio Edit», «feat.»…) da incollare nella ricerca."""
@@ -1056,6 +1101,37 @@ class App:
         ttk.Button(drow, text="Prova Discogs", command=test_dg).pack(side="left", padx=(6, 0))
         dres.pack(anchor="w", pady=(4, 0))
 
+        ttk.Label(f, text="Token di Genius (facoltativo)", font=F_BOLD).pack(anchor="w", pady=(16, 0))
+        ttk.Label(f, text="Genius ha gli autori di molti brani (anche dance e remix famosi). È gratuito:\n"
+                          "1. Premi «Apri la pagina di Genius» ed entra (o crea un account).\n"
+                          "2. «New API Client»: nome e sito qualsiasi (per esempio Borderò e "
+                          "https://example.com), poi «Save».\n"
+                          "3. Premi «Generate Access Token», copia il «Client Access Token» e "
+                          "incollalo qui sotto (Ctrl+V).",
+                  style="Dim.TLabel", justify="left").pack(anchor="w", pady=(2, 8))
+        gntok = tk.StringVar(value=self.memory.settings.get("genius_token", ""))
+        ttk.Entry(f, textvariable=gntok, width=52, show="•").pack(fill="x")
+        gnrow = ttk.Frame(f)
+        gnrow.pack(fill="x", pady=(6, 0))
+        ttk.Button(gnrow, text="Apri la pagina di Genius", command=lambda: webbrowser.open(
+            genius.TOKEN_PAGE)).pack(side="left")
+        gnres = ttk.Label(f, text="", style="Dim.TLabel", wraplength=480, justify="left")
+
+        def test_gn():
+            client = genius.Client(gntok.get(), fetch=self.genius_fetch, interval=0)
+
+            def fn():
+                if not client.token:
+                    raise RuntimeError("Scrivi prima il token.")
+                client.get("search", q="Volare Domenico Modugno")
+                return "✓ Token valido."
+
+            def done(msg, ok):
+                gnres.configure(text=msg if ok else "✗ " + msg)
+            self._test_in_background(gnres, fn, done)
+        ttk.Button(gnrow, text="Prova Genius", command=test_gn).pack(side="left", padx=(6, 0))
+        gnres.pack(anchor="w", pady=(4, 0))
+
         ttk.Label(f, text="Chiave di Gemini (facoltativa)", font=F_BOLD).pack(anchor="w", pady=(16, 0))
         ttk.Label(f, text="«Cerca autori» la usa per i brani che Discogs e MusicBrainz non trovano, e "
                           "c'è «Chiedi a Gemini»\nnel riquadro del brano: corregge titolo e "
@@ -1088,6 +1164,7 @@ class App:
         def save():
             self.memory.settings["discogs_token"] = tok.get().strip()
             self.memory.settings["gemini_key"] = gkey.get().strip()
+            self.memory.settings["genius_token"] = gntok.get().strip()
             self.memory.save()
             self._make_discogs()
             self.v_status.set("Discogs attivo: «Cerca autori» lo userà per i brani ancora senza "
@@ -1100,6 +1177,7 @@ class App:
         self._settings_save = save
         self._settings_token = tok
         self._settings_test = (test_dg, dres, test_gem, gres)
+        self._settings_genius = (gntok, test_gn, gnres)
         self._settings_gemini = gkey
         return w
 

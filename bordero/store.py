@@ -21,7 +21,7 @@ def data_dir():
                         "bordero")
 
 
-SOURCES = ("tag", "MusicBrainz", "Discogs", "a mano", "")
+SOURCES = ("tag", "Discogs", "MusicBrainz", "Genius", "CSV", "a mano", "")
 
 
 def log_path():
@@ -66,6 +66,8 @@ class Row:
     searched: bool = False       # già cercato su MusicBrainz
     searched_dg: bool = False    # già cercato su Discogs
     searched_ai: bool = False    # già chiesto a Gemini (nella ricerca automatica)
+    searched_genius: bool = False  # già cercato su Genius
+    genius_url: str = ""
     discogs_release: str = ""
     mtime: float = 0.0
     size: int = 0
