@@ -1,7 +1,7 @@
 ## Borderò 0.4.7
 
 **Novità:**
-- **Archivio dei brani sicuri:** i brani che confermi tu (corretti nel riquadro o resi verdi con «Rendi attendibile») vengono salvati; quando ricompaiono, da qualunque cartella o CSV (anche con «grid&edit» nel titolo), sono subito verdi e la ricerca li salta. Gestione da Altro → «Archivio brani sicuri…»: cerca, togli, esporta e importa (per portarlo tra Windows e Mac).
+- **Archivio dei brani sicuri:** i brani che confermi tu (corretti nel riquadro o resi verdi con «Rendi attendibile») vengono salvati; quando ricompaiono, da qualunque cartella o CSV (anche con «grid&edit» nel titolo), sono subito verdi e la ricerca li salta. Le conferme già fatte prima (brani corretti a mano in memoria) entrano da sole. «➕ Aggiungi i verdi della lista» mette nell'archivio tutti i verdi della lista, dopo una conferma. Gestione da Altro → «Archivio brani sicuri…»: cerca, togli, esporta e importa (per portarlo tra Windows e Mac).
 - **Contatore del tempo** durante la ricerca («⏱ 1:23»), alla fine il totale e i secondi per brano.
 
 **Dalla 0.4.6 – correzione bug Intel:**
