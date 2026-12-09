@@ -811,3 +811,40 @@ def test_finestra_archivio(tmp_path, monkeypatch):
         w.destroy()
     finally:
         app.quit()
+
+
+def test_archivio_da_memoria_e_aggiungi_verdi(tmp_path, monkeypatch):
+    """All'avvio le conferme già in memoria entrano nell'archivio; «Aggiungi i verdi della
+    lista» aggiunge i verdi dopo una conferma."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory, Row
+    from fake_mb import FakeFetch
+    mem = Memory(str(tmp_path / "mem.json"))
+    mem.put(Row(path="csv:sola|nessuno", title="Sola", artist="Nessuno", composers=["A"],
+                source="a mano", confidence=1.0))
+    mem.save()
+    p = tmp_path / "serata.csv"
+    p.write_text("Titolo;Artista;Compositori\nVolare;Modugno;Domenico Modugno\nBrano;Qualcuno;\n",
+                 encoding="utf-8")
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        assert app.archive.get("Sola", "Nessuno") is not None           # dalla memoria
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 2)
+        w = app.show_archive()
+        answers = []
+        monkeypatch.setattr(gui.messagebox, "askyesno", lambda *a, **k: answers.append(a) or True)
+        app._archive_add()
+        assert answers and "1 brani verdi" in answers[0][1]
+        assert app.archive.get("Volare", "Modugno")["composers"] == ["Domenico Modugno"]
+        assert app.archive.get("Brano", "Qualcuno") is None             # non verde: fuori
+        w.destroy()
+        infos = []
+        monkeypatch.setattr(gui.messagebox, "showinfo", lambda *a, **k: infos.append(a))
+        app.clear()
+        assert app.add_greens_to_archive() == 0 and infos               # lista vuota: spiega
+    finally:
+        app.quit()

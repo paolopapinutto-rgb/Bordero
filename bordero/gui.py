@@ -47,6 +47,7 @@ class App:
         # archivio dei brani confermati a mano (accanto alla memoria: nei test, nella sua cartella)
         self.archive = archive.Archive(os.path.join(os.path.dirname(self.memory.path), "archivio.json")
                                        if memory is not None else None)
+        self.archive.import_memory(self.memory)     # conferme già fatte, anche prima dell'archivio
         self.gemini_fetch = None          # per i test: risposte finte di Gemini
         self.update_fetch = None          # per i test: risposte finte di GitHub
         self.update_opener = None
@@ -151,6 +152,7 @@ class App:
         self._dg_item = m.index("end")
         item("🧹  Filtro file lista…", self.show_filter, busy_off=False)
         item("📚  Archivio brani sicuri…", self.show_archive, busy_off=False)
+        item("➕  Aggiungi i verdi della lista all'archivio…", self.add_greens_to_archive)
         item("⬇  Controlla aggiornamenti", lambda: self.check_updates(manual=True), busy_off=False)
         item("📄  Apri il registro degli errori", self.open_log, busy_off=False)
         item("ⓘ  Info", self.show_about, busy_off=False)
@@ -1100,6 +1102,32 @@ class App:
         return w
 
     # ------------------------------------------------------------------ archivio dei brani sicuri
+    def _greens_to_add(self):
+        return [r for r in self.rows if r.level == "verde" and (r.composers or r.lyricists)
+                and r.source != "archivio"]
+
+    def add_greens_to_archive(self, parent=None):
+        """Tutti i brani verdi della lista nell'archivio, dopo una conferma: premere il pulsante
+        vale come averli controllati."""
+        rows = self._greens_to_add()
+        if not rows:
+            messagebox.showinfo("Archivio brani sicuri", "Nella lista non ci sono brani verdi da "
+                                "aggiungere. Apri una cartella o un CSV, controlla gli autori e "
+                                "rendi verdi i brani giusti (tasto destro → Rendi attendibile).",
+                                parent=parent or self.root)
+            return 0
+        if not messagebox.askyesno("Archivio brani sicuri", f"Aggiungere all'archivio {len(rows)} "
+                                   "brani verdi?\n\nEntrano come confermati da te: la volta dopo "
+                                   "saranno subito verdi e non verranno più cercati. Se qualcuno "
+                                   "non ti convince, controllalo prima.", parent=parent or self.root):
+            return 0
+        for r in rows:
+            self.archive.put(r, save=False)
+        self.archive.save()
+        self.v_status.set(f"{len(rows)} brani verdi aggiunti all'archivio dei brani sicuri "
+                          f"({len(self.archive.entries())} in tutto).")
+        return len(rows)
+
     def show_archive(self):
         """Gestione dell'archivio: cerca, togli le voci sbagliate, esporta e importa."""
         w = tk.Toplevel(self.root)
@@ -1184,6 +1212,17 @@ class App:
                 return
             fill()
             messagebox.showinfo("Archivio brani sicuri", f"{n} voci importate.", parent=w)
+        n_green = len(self._greens_to_add())
+
+        def add_greens():
+            if self.add_greens_to_archive(parent=w):
+                fill()
+                b_add.configure(text="➕ Aggiungi i verdi della lista (0)", state="disabled")
+        b_add = ttk.Button(bt, text=f"➕ Aggiungi i verdi della lista ({n_green})",
+                           style="Accent.TButton", command=add_greens)
+        b_add.pack(side="left", padx=(0, 12))
+        if not n_green:
+            b_add.state(["disabled"])
         ttk.Button(bt, text="Togli dall'archivio", command=remove).pack(side="left")
         ttk.Button(bt, text="Esporta…", command=do_export).pack(side="left", padx=(12, 0))
         ttk.Button(bt, text="Importa…", command=do_import).pack(side="left", padx=(6, 0))
@@ -1193,6 +1232,7 @@ class App:
         w.update_idletasks()
         w.minsize(min(w.winfo_reqwidth(), 900), w.winfo_reqheight())
         self._archive_ui = (w, v_q, tv, v_n, remove, do_export, do_import)
+        self._archive_add = add_greens
         return w
 
     # ------------------------------------------------------------------ filtro della lista salvata
