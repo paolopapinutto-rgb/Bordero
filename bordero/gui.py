@@ -5,6 +5,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 import urllib.parse
 import webbrowser
@@ -248,6 +249,10 @@ class App:
             ttk.Label(bot, text=text, foreground=C[col]).pack(side="right", padx=(8, 0))
         self.pb = ttk.Progressbar(bot, length=160, mode="determinate")
         self.pb.pack(side="right", padx=(8, 4))
+        # contatore del tempo della ricerca
+        self.v_timer = tk.StringVar(value="")
+        self._timer = None                 # (inizio, quanti brani) durante una ricerca
+        ttk.Label(bot, textvariable=self.v_timer, style="Dim.TLabel").pack(side="right", padx=(8, 0))
         # width=1: un messaggio lungo viene tagliato invece di spingere fuori la legenda
         ttk.Label(bot, textvariable=self.v_status, width=1).pack(side="left", fill="x", expand=True)
 
@@ -574,6 +579,8 @@ class App:
             if err["mb"]:
                 hint += " · ricerca interrotta: " + err["mb"]
             return f"Ricerca finita: autori trovati per {found} brani su {len(todo)}" + hint
+        self._timer = (time.monotonic(), len(todo))
+        self.v_timer.set("⏱ 0:00")
         self._run(job, "Cerco gli autori…")
 
     def add_covers(self):
@@ -705,9 +712,20 @@ class App:
                     self._show_current(None)
                     self._set_busy_ui(False)
                     self.memory.save()
-                    self.v_status.set(msg[1] + self._summary())
+                    took = ""
+                    if self._timer:
+                        secs = time.monotonic() - self._timer[0]
+                        per = secs / max(1, self._timer[1])
+                        self.v_timer.set(f"⏱ {fmt_elapsed(secs)} · "
+                                         f"{per:.1f} s a brano" if per < 10 else
+                                         f"⏱ {fmt_elapsed(secs)} · {per:.0f} s a brano")
+                        took = f" in {fmt_elapsed(secs)}"
+                        self._timer = None
+                    self.v_status.set(msg[1] + took + self._summary())
         except queue.Empty:
             pass
+        if self._timer and self.busy:
+            self.v_timer.set("⏱ " + fmt_elapsed(time.monotonic() - self._timer[0]))
         self.root.after(80, self._tick)
 
     def _summary(self):
@@ -1426,6 +1444,14 @@ class App:
         self.memory.save()
         self.client.save()
         self.root.destroy()
+
+
+def fmt_elapsed(secs):
+    """65 → «1:05»; 3725 → «1:02:05»."""
+    secs = int(round(secs))
+    h, rest = divmod(secs, 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
 def main():

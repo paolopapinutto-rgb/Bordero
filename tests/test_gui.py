@@ -746,3 +746,27 @@ def test_archivio_brani_sicuri(tmp_path, monkeypatch):
         assert len(fetch.urls) == n                        # niente richieste: era già pronto
     finally:
         app.quit()
+
+
+def test_contatore_tempo_ricerca(tmp_path, monkeypatch):
+    """Durante la ricerca c'è il contatore; alla fine il tempo totale e quello per brano."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    assert gui.fmt_elapsed(65) == "1:05" and gui.fmt_elapsed(3725) == "1:02:05"
+    p = tmp_path / "serata.csv"
+    p.write_text("#;Title;Artist\n1;Get Lucky;Daft Punk\n2;Brano ignoto;Nessuno\n", encoding="utf-8")
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 2)
+        assert app.v_timer.get() == ""                     # leggere la lista non conta
+        app.search()
+        assert app.v_timer.get().startswith("⏱")
+        _pump(root, lambda: not app.busy)
+        assert "a brano" in app.v_timer.get() and " in 0:0" in app.v_status.get()
+    finally:
+        app.quit()
