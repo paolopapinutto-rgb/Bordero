@@ -30,10 +30,16 @@ def check(url="https://api.github.com"):
     print("certificati:", n, os.environ.get("SSL_CERT_FILE", ""))
     if not n:
         return 2
+    import urllib.error
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Bordero-check"})
         with urllib.request.urlopen(req, timeout=20) as r:
             print("HTTPS ok:", r.status)
+        return 0
+    except urllib.error.HTTPError as e:
+        # il server ha risposto (anche con un errore, es. 403 «rate limit»): il collegamento
+        # sicuro e i certificati funzionano
+        print("HTTPS ok (il server ha risposto", e.code, ")")
         return 0
     except Exception as e:  # noqa: BLE001
         print("HTTPS non riuscito:", e)
