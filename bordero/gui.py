@@ -10,7 +10,7 @@ import urllib.parse
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-from . import (APP_NAME, __version__, covers, csvlist, discogs, export, gemini, genius,
+from . import (APP_NAME, __version__, archive, covers, csvlist, discogs, export, gemini, genius,
                musicbrainz, updater)
 from .store import Memory, Row, data_dir, row_from_tags
 from .tags import read_tags, scan
@@ -43,6 +43,9 @@ class App:
         self.dg_fetch = None              # per i test: risposte finte di Discogs
         self.genius_fetch = None          # per i test: risposte finte di Genius
         self.gn = None
+        # archivio dei brani confermati a mano (accanto alla memoria: nei test, nella sua cartella)
+        self.archive = archive.Archive(os.path.join(os.path.dirname(self.memory.path), "archivio.json")
+                                       if memory is not None else None)
         self.gemini_fetch = None          # per i test: risposte finte di Gemini
         self.update_fetch = None          # per i test: risposte finte di GitHub
         self.update_opener = None
@@ -310,6 +313,8 @@ class App:
                     row = known
                 else:
                     self.memory.put(row)
+                if self.archive.apply(row):          # già confermato: subito verde
+                    self.memory.put(row)
                 self._post("add", row)
             self._post("progress", len(rows), len(rows))
             return f"{len(rows)} brani letti dal CSV"
@@ -354,6 +359,8 @@ class App:
                 if row is None:
                     row = row_from_tags(read_tags(p))
                     self.memory.put(row)
+                if self.archive.apply(row):          # già confermato: subito verde
+                    self.memory.put(row)
                 self._post("add", row)
                 if i % 10 == 0:
                     self._post("progress", i + 1, len(files))
@@ -386,7 +393,7 @@ class App:
     def _needs(self, row, force=False):
         if force:
             return True
-        if row.source == "a mano":
+        if row.source in ("a mano", "archivio"):
             return False
         if (row.composers or row.lyricists) and not self.v_all.get():
             return False
@@ -785,6 +792,7 @@ class App:
                 was = r.source or "?"
                 r.note = f"confermato a mano (autori da {was})"
                 r.source, r.confidence = "a mano", 1.0
+            self.archive.put(r)                   # nell'archivio dei brani sicuri
             self.memory.put(r)
             self._refresh_row(r)
         self.memory.save()
@@ -875,12 +883,20 @@ class App:
         if len(sel) != 1:
             return
         r = sel[0]
+        old = (r.title, r.artist)
         r.title = self.v_title.get().strip()
         r.artist = self.v_artist.get().strip()
         comp, lyr = split_names(self.v_comp.get()), split_names(self.v_lyr.get())
         if comp != r.composers or lyr != r.lyricists:
             r.composers, r.lyricists = comp, lyr
             r.source, r.confidence = ("a mano", 1.0) if (comp or lyr) else ("", 0.0)
+        # archivio dei brani sicuri: i brani confermati a mano (riconosciuti anche col titolo
+        # di prima); autori cancellati → via dall'archivio
+        if r.source == "a mano":
+            self.archive.put(r, extra=[old] if old != (r.title, r.artist) else ())
+        elif not (comp or lyr):
+            self.archive.remove_row(*old)
+            self.archive.remove_row(r.title, r.artist)
         self.memory.put(r)
         self.memory.save()
         self._refresh_row(r)

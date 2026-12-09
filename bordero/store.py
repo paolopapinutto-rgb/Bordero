@@ -21,7 +21,7 @@ def data_dir():
                         "bordero")
 
 
-SOURCES = ("tag", "Discogs", "MusicBrainz", "Genius", "CSV", "a mano", "")
+SOURCES = ("tag", "Discogs", "MusicBrainz", "Genius", "CSV", "a mano", "archivio", "")
 
 
 def log_path():
@@ -82,7 +82,7 @@ class Row:
         """Semaforo: verde (sicuro), giallo (da controllare), rosso (mancano gli autori)."""
         if not self.composers and not self.lyricists:
             return "rosso"
-        if self.source in ("tag", "a mano", "CSV") or self.confidence >= 0.85:
+        if self.source in ("tag", "a mano", "CSV", "archivio") or self.confidence >= 0.85:
             return "verde"
         return "giallo"
 

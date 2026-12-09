@@ -700,3 +700,49 @@ def test_filtro_file_lista(tmp_path, monkeypatch):
         assert "beatgrid" in open(out, encoding="utf-8-sig").read()
     finally:
         app.quit()
+
+
+def test_archivio_brani_sicuri(tmp_path, monkeypatch):
+    """Un brano confermato a mano entra nell'archivio; in un'altra lista (titolo con note da DJ)
+    è subito verde e la ricerca lo salta. «Rendi attendibile» lo mette nell'archivio."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    a = tmp_path / "serata1.csv"
+    a.write_text("#;Title;Artist\n1;Living On My Own;Freddie Mercury\n2;Get Lucky;Daft Punk\n",
+                 encoding="utf-8")
+    b = tmp_path / "serata2.csv"
+    b.write_text("#;Title;Artist\n1;Living on my own grid&edit;Freddie Mercury\n", encoding="utf-8")
+    fetch = FakeFetch()
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=fetch, interval=0))
+    try:
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(a))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 2)
+        row = app.rows[0]
+        app.tree.selection_set(str(id(row)))
+        _pump(root, lambda: app.v_title.get() == "Living On My Own", timeout=5)
+        app.v_comp.set("Freddie Mercury")
+        app.apply_edit()
+        assert row.source == "a mano" and len(app.archive) == 1
+        app.search()                                       # Get Lucky da MusicBrainz
+        _pump(root, lambda: not app.busy)
+        lucky = app.rows[1]
+        app.tree.selection_set(str(id(lucky)))
+        root.update()
+        app.mark_trusted()
+        assert len(app.archive) == 2
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(b))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 1)
+        again = app.rows[0]
+        assert again.source == "archivio" and again.composers == ["Freddie Mercury"]
+        assert again.level == "verde"
+        n = len(fetch.urls)
+        app.search()
+        _pump(root, lambda: not app.busy)
+        assert len(fetch.urls) == n                        # niente richieste: era già pronto
+    finally:
+        app.quit()
