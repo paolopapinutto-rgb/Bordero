@@ -36,3 +36,19 @@ def test_esporta_e_importa(tmp_path):
     a.export(out)
     b = archive.Archive(str(tmp_path / "b.json"))
     assert b.import_(out) == 1 and b.get("Sola", "Nessuno")["composers"] == ["A"]
+
+
+def test_conferme_gia_fatte_da_memoria(tmp_path):
+    """I brani «a mano» di memoria.json (anche di prima dell'archivio) entrano nell'archivio;
+    gli altri no."""
+    from bordero.store import Memory
+    mem = Memory(str(tmp_path / "mem.json"))
+    mem.put(Row(path="csv:sola|nessuno", title="Sola", artist="Nessuno", composers=["A"],
+                source="a mano", confidence=1.0))
+    mem.put(Row(path="csv:volare|modugno", title="Volare", artist="Modugno", composers=["B"],
+                source="MusicBrainz", confidence=0.95))
+    mem.put(Row(path="csv:vuoto|x", title="Vuoto", artist="X", source="a mano"))
+    a = archive.Archive(str(tmp_path / "archivio.json"))
+    assert a.import_memory(mem) == 1 and a.get("Sola grid", "Nessuno")["composers"] == ["A"]
+    assert a.get("Volare", "Modugno") is None
+    assert a.import_memory(mem) == 0                     # già presenti: niente di nuovo

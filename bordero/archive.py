@@ -34,7 +34,7 @@ class Archive:
     def get(self, title, artist):
         return self.items.get(key(title, artist))
 
-    def put(self, row, extra=()):
+    def put(self, row, extra=(), save=True):
         """Salva (o aggiorna) il brano confermato; extra: altre coppie (titolo, artista) con cui
         riconoscerlo (per esempio il titolo com'era prima di una correzione)."""
         if not (row.composers or row.lyricists):
@@ -45,7 +45,29 @@ class Archive:
         for t, a in [(row.title, row.artist), *extra]:
             if t:
                 self.items[key(t, a)] = entry
-        self.save()
+        if save:
+            self.save()
+
+    def import_memory(self, memory):
+        """Le conferme già fatte (brani «a mano» in memoria.json, anche di prima dell'archivio)
+        entrano nell'archivio; quelle già presenti non vengono toccate. Quante ne aggiunge."""
+        from .store import Row
+        n = 0
+        for d in list(memory.rows.values()):
+            if not isinstance(d, dict) or d.get("source") != "a mano":
+                continue
+            if not (d.get("composers") or d.get("lyricists")) or not d.get("title"):
+                continue
+            if key(d.get("title"), d.get("artist", "")) in self.items:
+                continue
+            try:
+                self.put(Row.from_dict(d), save=False)
+                n += 1
+            except (TypeError, ValueError):
+                continue
+        if n:
+            self.save()
+        return n
 
     def entries(self):
         """Voci per la finestra di gestione: [(chiavi, voce)], una per brano (le chiavi in più
