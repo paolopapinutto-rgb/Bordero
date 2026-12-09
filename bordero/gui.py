@@ -150,6 +150,7 @@ class App:
         item("⚙  Impostazioni Token", self.show_settings, busy_off=False)
         self._dg_item = m.index("end")
         item("🧹  Filtro file lista…", self.show_filter, busy_off=False)
+        item("📚  Archivio brani sicuri…", self.show_archive, busy_off=False)
         item("⬇  Controlla aggiornamenti", lambda: self.check_updates(manual=True), busy_off=False)
         item("📄  Apri il registro degli errori", self.open_log, busy_off=False)
         item("ⓘ  Info", self.show_about, busy_off=False)
@@ -1096,6 +1097,99 @@ class App:
             side="right", padx=(0, 6))
         f.columnconfigure(1, weight=1)
         self._gemini_win, self._gemini_vars, self._gemini_apply = w, v, apply
+        return w
+
+    # ------------------------------------------------------------------ archivio dei brani sicuri
+    def show_archive(self):
+        """Gestione dell'archivio: cerca, togli le voci sbagliate, esporta e importa."""
+        w = tk.Toplevel(self.root)
+        w.title("Archivio brani sicuri")
+        w.configure(bg=C["bg"])
+        w.transient(self.root)
+        w.geometry("860x480")
+        f = ttk.Frame(w, padding=12)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="Brani confermati a mano: quando ricompaiono, da qualunque cartella o CSV, "
+                          "sono subito verdi e non vengono cercati di nuovo.",
+                  style="Dim.TLabel").pack(anchor="w")
+        top = ttk.Frame(f)
+        top.pack(fill="x", pady=(8, 6))
+        ttk.Label(top, text="Cerca:").pack(side="left")
+        v_q = tk.StringVar()
+        ttk.Entry(top, textvariable=v_q, width=36).pack(side="left", padx=(6, 0))
+        v_n = tk.StringVar()
+        ttk.Label(top, textvariable=v_n, style="Dim.TLabel").pack(side="right")
+        cols = ("title", "artist", "comp", "lyr", "saved")
+        tv = ttk.Treeview(f, columns=cols, show="headings", selectmode="extended", height=14)
+        for c, t, wd in (("title", "Titolo", 200), ("artist", "Artista", 150),
+                         ("comp", "Compositori", 200), ("lyr", "Autori del testo", 160),
+                         ("saved", "Confermato il", 90)):
+            tv.heading(c, text=t)
+            tv.column(c, width=wd, stretch=c != "saved")
+        tv.pack(fill="both", expand=True)
+        keys_of = {}
+
+        def fill(*_):
+            tv.delete(*tv.get_children())
+            keys_of.clear()
+            q = v_q.get().strip().lower()
+            shown = 0
+            for keys, e in self.archive.entries():
+                vals = (e.get("title", ""), e.get("artist", ""), join_names(e.get("composers", [])),
+                        join_names(e.get("lyricists", [])), archive._date_it(e.get("saved", "")))
+                if q and q not in " ".join(vals).lower():
+                    continue
+                iid = tv.insert("", "end", values=vals)
+                keys_of[iid] = keys
+                shown += 1
+            total = len(self.archive.entries())
+            v_n.set(f"{total} brani" + (f" · {shown} mostrati" if q else ""))
+        v_q.trace_add("write", fill)
+
+        def remove():
+            sel = tv.selection()
+            if not sel:
+                return
+            if not messagebox.askyesno("Archivio brani sicuri", f"Togliere {len(sel)} brani "
+                                       "dall'archivio?\n\nNella lista e nei file non cambia niente; "
+                                       "la prossima volta verranno cercati di nuovo.", parent=w):
+                return
+            for iid in sel:
+                self.archive.remove_keys(keys_of.get(iid, []))
+            fill()
+
+        def do_export():
+            path = filedialog.asksaveasfilename(parent=w, title="Esporta l'archivio",
+                                                defaultextension=".json",
+                                                initialfile="Borderò archivio.json",
+                                                filetypes=[("Archivio Borderò", "*.json")])
+            if path:
+                self.archive.export(path)
+                messagebox.showinfo("Archivio brani sicuri", f"Archivio esportato:\n{path}\n\n"
+                                    "Sull'altro computer: Archivio brani sicuri → Importa.", parent=w)
+
+        def do_import():
+            path = filedialog.askopenfilename(parent=w, title="Importa un archivio",
+                                              filetypes=[("Archivio Borderò", "*.json"),
+                                                         ("Tutti i file", "*.*")])
+            if not path:
+                return
+            try:
+                n = self.archive.import_(path)
+            except (OSError, ValueError) as e:
+                messagebox.showerror("Archivio brani sicuri", f"Non riesco a leggerlo:\n{e}", parent=w)
+                return
+            fill()
+            messagebox.showinfo("Archivio brani sicuri", f"{n} voci importate.", parent=w)
+        bt = ttk.Frame(f)
+        bt.pack(fill="x", pady=(8, 0))
+        ttk.Button(bt, text="Togli dall'archivio", command=remove).pack(side="left")
+        ttk.Button(bt, text="Esporta…", command=do_export).pack(side="left", padx=(12, 0))
+        ttk.Button(bt, text="Importa…", command=do_import).pack(side="left", padx=(6, 0))
+        ttk.Button(bt, text="Chiudi", command=w.destroy).pack(side="right")
+        tv.bind("<Delete>", lambda e: remove())
+        fill()
+        self._archive_ui = (w, v_q, tv, v_n, remove, do_export, do_import)
         return w
 
     # ------------------------------------------------------------------ filtro della lista salvata

@@ -770,3 +770,38 @@ def test_contatore_tempo_ricerca(tmp_path, monkeypatch):
         assert "a brano" in app.v_timer.get() and " in 0:0" in app.v_status.get()
     finally:
         app.quit()
+
+
+def test_finestra_archivio(tmp_path, monkeypatch):
+    """Finestra dell'archivio: cerca, togli, esporta e importa."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory, Row
+    from fake_mb import FakeFetch
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        app.archive.put(Row(path="a", title="Sola", artist="Nessuno", composers=["Mario Rossi"],
+                            source="a mano"), extra=[("Sola grid&edit", "Nessuno")])
+        app.archive.put(Row(path="b", title="Volare", artist="Modugno", composers=["D. Modugno"],
+                            source="a mano"))
+        w = app.show_archive()
+        w, v_q, tv, v_n, remove, do_export, do_import = app._archive_ui
+        assert len(tv.get_children()) == 2 and v_n.get() == "2 brani"   # alias: una riga sola
+        v_q.set("modugno")
+        root.update()
+        assert len(tv.get_children()) == 1
+        out = str(tmp_path / "copia.json")
+        monkeypatch.setattr(gui.filedialog, "asksaveasfilename", lambda **k: out)
+        monkeypatch.setattr(gui.messagebox, "showinfo", lambda *a, **k: None)
+        do_export()
+        tv.selection_set(tv.get_children()[0])
+        monkeypatch.setattr(gui.messagebox, "askyesno", lambda *a, **k: True)
+        remove()
+        assert app.archive.get("Volare", "Modugno") is None and len(tv.get_children()) == 0
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: out)
+        do_import()
+        assert app.archive.get("Volare", "Modugno") is not None
+        w.destroy()
+    finally:
+        app.quit()

@@ -47,6 +47,23 @@ class Archive:
                 self.items[key(t, a)] = entry
         self.save()
 
+    def entries(self):
+        """Voci per la finestra di gestione: [(chiavi, voce)], una per brano (le chiavi in più
+        sono i modi alternativi con cui lo stesso brano viene riconosciuto)."""
+        groups = {}
+        for k, e in self.items.items():
+            g = (e.get("title", ""), e.get("artist", ""), tuple(e.get("composers", [])),
+                 tuple(e.get("lyricists", [])))
+            groups.setdefault(g, ([], e))[0].append(k)
+        return sorted(groups.values(), key=lambda ke: (ke[1].get("title", "").lower(),
+                                                       ke[1].get("artist", "").lower()))
+
+    def remove_keys(self, keys):
+        n = sum(self.items.pop(k, None) is not None for k in keys)
+        if n:
+            self.save()
+        return n
+
     def remove(self, k):
         if self.items.pop(k, None) is not None:
             self.save()
