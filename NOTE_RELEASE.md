@@ -1,6 +1,10 @@
-## Borderò 0.4.5
+## Borderò 0.4.6 – correzione bug Intel
 
-**Novità:**
+**Correzione per Mac (Intel, e anche Apple Silicon):** l'app per Mac non trovava i certificati HTTPS, quindi ogni collegamento falliva con «CERTIFICATE_VERIFY_FAILED»: Discogs, MusicBrainz, Genius, Gemini e l'aggiornamento automatico non funzionavano (token e chiavi sembravano sbagliati anche se erano giusti). Ora i certificati sono inclusi nell'app, e ogni compilazione controlla che l'app costruita si colleghi davvero.
+
+*Sul Mac la 0.4.5 non può aggiornarsi da sola (aveva proprio questo difetto): scarica questa versione a mano. Su Windows l'aggiornamento automatico funziona.*
+
+**Dalla 0.4.5:**
 - **Genius** come fonte di autori, dopo Discogs e MusicBrainz (ordine: Discogs → MusicBrainz → Genius → Gemini). Gli autori di Genius restano gialli (dati inseriti dagli utenti). Token gratuito in Altro → Impostazioni Token, con «Prova Genius»; link «Genius» nel riquadro del brano.
 - **Filtro file lista** (Altro): quando salvi, toglie dai titoli parole come edit, beatgrid, grid, custom… (elenco modificabile) e, se vuoi, versioni e note da DJ. Nella lista dell'app i titoli restano come sono.
 
