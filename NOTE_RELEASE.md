@@ -1,4 +1,10 @@
-## Borderò 0.4.6 – correzione bug Intel
+## Borderò 0.4.7
+
+**Novità:**
+- **Archivio dei brani sicuri:** i brani che confermi tu (corretti nel riquadro o resi verdi con «Rendi attendibile») vengono salvati; quando ricompaiono, da qualunque cartella o CSV (anche con «grid&edit» nel titolo), sono subito verdi e la ricerca li salta. Gestione da Altro → «Archivio brani sicuri…»: cerca, togli, esporta e importa (per portarlo tra Windows e Mac).
+- **Contatore del tempo** durante la ricerca («⏱ 1:23»), alla fine il totale e i secondi per brano.
+
+**Dalla 0.4.6 – correzione bug Intel:**
 
 **Correzione per Mac (Intel, e anche Apple Silicon):** l'app per Mac non trovava i certificati HTTPS, quindi ogni collegamento falliva con «CERTIFICATE_VERIFY_FAILED»: Discogs, MusicBrainz, Genius, Gemini e l'aggiornamento automatico non funzionavano (token e chiavi sembravano sbagliati anche se erano giusti). Ora i certificati sono inclusi nell'app, e ogni compilazione controlla che l'app costruita si colleghi davvero.
 

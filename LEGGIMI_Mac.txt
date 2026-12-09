@@ -41,6 +41,10 @@ Tasto destro sul brano: «Ripeti scansione», «Chiedi a Gemini», «Rendi atten
 
 Aggiornamenti: all'avvio Borderò avvisa se c'è una versione nuova («Aggiorna»).
 
+Archivio dei brani sicuri: i brani che confermi (corretti a mano o «Rendi
+attendibile») la volta dopo sono subito verdi, da qualunque cartella o CSV.
+Gestione (cerca, togli, esporta, importa) da «Altro → Archivio brani sicuri».
+
 Nel menu «Altro»: aggiungere un'altra cartella, svuotare la lista, copertine,
 cercare di nuovo i selezionati, opzioni, Impostazioni Token (Discogs, Genius, Gemini),
 Filtro file lista (pulisce i titoli nel file salvato),
