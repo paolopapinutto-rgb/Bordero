@@ -1,0 +1,45 @@
+## Borderò 0.4.7
+
+**Novità:**
+- **Archivio dei brani sicuri:** i brani che confermi tu (corretti nel riquadro o resi verdi con «Rendi attendibile») vengono salvati; quando ricompaiono, da qualunque cartella o CSV (anche con «grid&edit» nel titolo), sono subito verdi e la ricerca li salta. Gestione da Altro → «Archivio brani sicuri…»: cerca, togli, esporta e importa (per portarlo tra Windows e Mac).
+- **Contatore del tempo** durante la ricerca («⏱ 1:23»), alla fine il totale e i secondi per brano.
+
+**Dalla 0.4.6 – correzione bug Intel:**
+
+**Correzione per Mac (Intel, e anche Apple Silicon):** l'app per Mac non trovava i certificati HTTPS, quindi ogni collegamento falliva con «CERTIFICATE_VERIFY_FAILED»: Discogs, MusicBrainz, Genius, Gemini e l'aggiornamento automatico non funzionavano (token e chiavi sembravano sbagliati anche se erano giusti). Ora i certificati sono inclusi nell'app, e ogni compilazione controlla che l'app costruita si colleghi davvero.
+
+*Sul Mac la 0.4.5 non può aggiornarsi da sola (aveva proprio questo difetto): scarica questa versione a mano. Su Windows l'aggiornamento automatico funziona.*
+
+**Dalla 0.4.5:**
+- **Genius** come fonte di autori, dopo Discogs e MusicBrainz (ordine: Discogs → MusicBrainz → Genius → Gemini). Gli autori di Genius restano gialli (dati inseriti dagli utenti). Token gratuito in Altro → Impostazioni Token, con «Prova Genius»; link «Genius» nel riquadro del brano.
+- **Filtro file lista** (Altro): quando salvi, toglie dai titoli parole come edit, beatgrid, grid, custom… (elenco modificabile) e, se vuoi, versioni e note da DJ. Nella lista dell'app i titoli restano come sono.
+
+**Dalla 0.4:**
+- **Aggiornamento in un clic:** all'avvio Borderò controlla se c'è una versione nuova e propone «Aggiorna» (Windows: scarica e avvia l'installer; Mac: scarica lo zip giusto in Download e lo apre). Anche da Altro → Controlla aggiornamenti. *Dalla 0.3.1 o prima va scaricata a mano un'ultima volta.*
+- **Rendi attendibile (verde):** tasto destro sui brani che hai controllato.
+- **Impostazioni Token:** il menu mostra lo stato di tutti i token (Discogs ✓/✗ · Gemini ✓/✗).
+
+**Dalla 0.3.1 – correzione Gemini:** «limite gratuito raggiunto» anche senza averlo usato. Ora si usa prima Gemini 2.5 Flash (gratuito, con la ricerca Google); se Google dice «limite» per un modello si passa al successivo, e sul limite al minuto si aspetta e si riprova. «Prova Gemini» fa una richiesta vera e dice quale modello ha risposto.
+
+**Novità della 0.3:** ricerca nell'ordine Discogs → MusicBrainz → Gemini; Gemini anche automatico per i brani che non si trovano; errori dei siti finalmente visibili (prima venivano nascosti) e registro degli errori; «Prova Discogs» e «Prova Gemini» nelle Impostazioni; menu del tasto destro sul brano con «Ripeti scansione».
+
+Legge i brani delle cartelle scelte e prepara l'elenco con titoli e autori per il programma musicale (borderò SIAE).
+
+**Come si usa: tre pulsanti, in ordine**
+1. **Apri cartella**: mostra la lista dei brani (anche delle sottocartelle). Oppure **o CSV**: apre una lista di brani in CSV, per esempio la cronologia della serata esportata dal programma DJ (anche i file di Engine DJ con le righe scorse).
+2. **Cerca autori**: cerca gli autori online, un brano alla volta; il brano che sta cercando è evidenziato. Mentre lavora il pulsante diventa «Ferma».
+3. **Salva lista**: Excel, CSV, PDF o testo.
+
+- Ogni brano ha la sua spunta (tutti spuntati all'inizio): nella lista salvata vanno solo gli spuntati. «Cerca autori» salta i non spuntati, a meno di «anche i non spuntati».
+- Semaforo: verde autori sicuri, giallo da controllare, rosso mancanti.
+- Le note da DJ nei titoli («grid», «edit», «custom», «1&2 Parte»…) vengono tolte solo per cercare.
+- Autori dai tag dei file (MP3, FLAC, M4A, WAV, AIFF, OGG…), poi da Discogs (con il token), da MusicBrainz e, per i brani che non si trovano, con l'aiuto di Gemini (con la chiave): Gemini corregge titolo e artista e si ricerca con quei nomi. Gli autori trovati così restano gialli.
+- Brano selezionato: correzione a mano e, se non si trova niente, link a SIAE, MusicBrainz e Discogs.
+- Tasto destro sul brano: **Ripeti scansione**, Chiedi a Gemini, spunta, togli dalla lista.
+- **Chiedi a Gemini** (a richiesta, dal riquadro del brano o dal tasto destro): Gemini cerca su internet e corregge titolo e artista scritti male, e trova l'opera originale di remix e cover; poi la ricerca riparte con i nomi corretti. Gemini non fornisce gli autori. Serve una chiave gratuita di Google AI Studio (Altro → Impostazioni).
+- Nel menu «Altro»: aggiungere un'altra cartella, copertine, cercare di nuovo i selezionati, opzioni (anche «Usa Gemini per i brani che non si trovano»), Impostazioni Token con «Prova Discogs» e «Prova Gemini», registro degli errori, controllo degli aggiornamenti.
+- I file audio non vengono modificati (tranne le copertine, se lo chiedi).
+
+**Windows:** `Bordero_Windows_Setup.exe` (installer) o `Bordero_Windows.zip` (portatile, senza installazione).
+**Mac:** `Bordero_Mac_AppleSilicon.zip` (M1–M4) o `Bordero_Mac_Intel.zip` (Mac con processore Intel); la prima volta tasto destro sull'app → Apri.
+**Istruzioni:** `Bordero_Istruzioni.pdf` (sono anche dentro i pacchetti).

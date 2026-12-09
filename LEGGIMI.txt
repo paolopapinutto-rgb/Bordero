@@ -1,0 +1,51 @@
+BORDERÒ – autori dei brani per il programma musicale
+====================================================
+
+1. «1 Apri cartella»: scegli la cartella con i brani (anche le sottocartelle).
+   Compare la lista: l'app legge i tag (titolo, artista, compositori); se
+   mancano, usa il nome del file («Artista - Titolo.mp3»).
+   Oppure «o CSV»: apri una lista di brani in CSV (per esempio la cronologia
+   della serata esportata dal programma DJ, con le colonne Title e Artist).
+   Le note da DJ nei titoli («grid», «edit», «custom»…) vengono tolte solo per
+   cercare. Con un CSV non si possono aggiungere le copertine.
+2. Togli la spunta ai brani che non vuoi nella lista (clic sulla casella, o
+   Spazio sui brani selezionati). All'inizio sono tutti spuntati.
+3. «2 Cerca autori»: per i brani spuntati senza autori cerca compositori e
+   autori del testo prima su Discogs (se hai messo il token in «Altro →
+   Impostazioni Token»), poi su MusicBrainz (gratis), poi su Genius (con il
+   suo token). Per quelli che non trova,
+   se hai messo la chiave di Gemini, Gemini corregge titolo e artista e la
+   ricerca riparte con quei nomi (i risultati restano gialli). Il brano che
+   sta cercando è evidenziato. Durante la ricerca il pulsante diventa «Ferma».
+   Se Discogs o Gemini danno errore compare un messaggio con il motivo; nelle
+   Impostazioni ci sono «Prova Discogs» e «Prova Gemini».
+4. Controlla i colori:  verde = sicuro · giallo = da controllare · rosso = autori
+   mancanti. Seleziona un brano per correggerlo; se non si trova niente, sotto
+   ci sono i link a SIAE, MusicBrainz e Discogs («SIAE» copia il titolo e apre
+   l'Archivio Opere, dove incollarlo).
+   «✨ Chiedi a Gemini»: Gemini cerca su internet e corregge titolo e artista
+   scritti male (e trova l'opera originale di remix e cover), poi la ricerca
+   riparte con i nomi corretti. Non fornisce gli autori. Serve una chiave
+   gratuita di Google AI Studio: «Altro → Impostazioni Token».
+5. «3 Salva lista»: Excel, CSV, PDF o testo. Contiene solo i brani spuntati.
+   Il «Filtro file lista» (in Altro) toglie dai titoli parole come edit,
+   beatgrid, grid, custom: nella lista dell'app i titoli restano come sono.
+
+Tasto destro sul brano: «Ripeti scansione», «Chiedi a Gemini», «Rendi attendibile»
+(verde, per i brani che hai controllato), spunta, togli.
+
+Aggiornamenti: all'avvio Borderò avvisa se c'è una versione nuova («Aggiorna»).
+
+Archivio dei brani sicuri: i brani che confermi (corretti a mano o «Rendi
+attendibile») la volta dopo sono subito verdi, da qualunque cartella o CSV.
+Gestione (cerca, togli, esporta, importa) da «Altro → Archivio brani sicuri».
+
+Nel menu «Altro»: aggiungere un'altra cartella, svuotare la lista, copertine,
+cercare di nuovo i selezionati, opzioni, Impostazioni Token (Discogs, Genius, Gemini),
+Filtro file lista (pulisce i titoli nel file salvato),
+registro degli errori, controllo degli aggiornamenti.
+
+I file audio non vengono modificati, tranne quando chiedi le copertine. Prima
+di consegnare il borderò verifica gli autori sul repertorio SIAE.
+
+Realizzato da AudioLab
