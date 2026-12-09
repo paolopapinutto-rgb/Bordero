@@ -9,6 +9,10 @@ on:
         description: "Versione da pubblicare in Releases (es. v0.1). Vuoto = solo compilazione"
         required: false
         default: ""
+      titolo:
+        description: "Titolo della release dopo la versione (facoltativo, es. correzione bug Intel)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -166,7 +170,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.versione }}
-          name: Borderò ${{ inputs.versione }}
+          name: Borderò ${{ inputs.versione }}${{ inputs.titolo != '' && format(' – {0}', inputs.titolo) || '' }}
           target_commitish: ${{ github.sha }}
           body_path: NOTE_RELEASE.md
           files: |
