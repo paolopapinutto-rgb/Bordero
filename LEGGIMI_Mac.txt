@@ -43,6 +43,8 @@ Aggiornamenti: all'avvio Borderò avvisa se c'è una versione nuova («Aggiorna�
 
 Archivio dei brani sicuri: i brani che confermi (corretti a mano o «Rendi
 attendibile») la volta dopo sono subito verdi, da qualunque cartella o CSV.
+Le correzioni a mano fatte prima entrano da sole; «Aggiungi i verdi della lista»
+mette nell'archivio tutti i verdi, dopo una conferma.
 Gestione (cerca, togli, esporta, importa) da «Altro → Archivio brani sicuri».
 
 Nel menu «Altro»: aggiungere un'altra cartella, svuotare la lista, copertine,
