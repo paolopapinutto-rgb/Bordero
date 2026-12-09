@@ -655,3 +655,48 @@ def test_genius_dopo_musicbrainz(tmp_path, monkeypatch):
         w.destroy()
     finally:
         app.quit()
+
+
+def test_filtro_file_lista(tmp_path, monkeypatch):
+    """«Filtro file lista»: i titoli salvati sono puliti, quelli nella lista no; si può
+    spegnere e cambiare l'elenco delle parole."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    p = tmp_path / "serata.csv"
+    p.write_text("#;Title;Artist\n1;Living on my own grid&edit;Freddie Mercury\n"
+                 "2;Feeling Good (Extended Mix) beatgrid;Fahlberg\n3;Body Talk;Imagination\n",
+                 encoding="utf-8")
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 3)
+        out = str(tmp_path / "lista.csv")
+        monkeypatch.setattr(gui.filedialog, "asksaveasfilename", lambda **k: out)
+        app.save_list()
+        saved = open(out, encoding="utf-8-sig").read()
+        assert ";Living on my own;" in saved and ";Feeling Good;" in saved and "grid" not in saved
+        assert "2 titoli puliti dal filtro" in app.v_status.get()
+        assert app.rows[0].title == "Living on my own grid&edit"      # nella lista com'era
+        # finestra: solo le parole, senza togliere le versioni
+        w = app.show_filter()
+        v_on, v_ver, txt, v_try, res, save = app._filter_ui
+        v_ver.set(False)
+        txt.delete("1.0", "end")
+        txt.insert("1.0", "beatgrid\n")
+        v_try.set("Feeling Good (Extended Mix) beatgrid")
+        root.update()
+        assert res.cget("text") == "→ Feeling Good (Extended Mix)"
+        save()
+        assert not w.winfo_exists() and app.memory.settings["filtro_parole"] == ["beatgrid"]
+        app.save_list()
+        saved = open(out, encoding="utf-8-sig").read()
+        assert ";Feeling Good (Extended Mix);" in saved and ";Living on my own grid&edit;" in saved
+        app.memory.settings["filtro_attivo"] = False                  # spento: titoli com'erano
+        app.save_list()
+        assert "beatgrid" in open(out, encoding="utf-8-sig").read()
+    finally:
+        app.quit()

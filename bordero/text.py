@@ -107,3 +107,31 @@ def fmt_duration(sec):
         return ""
     sec = int(round(sec))
     return f"{sec // 60}:{sec % 60:02d}"
+
+
+# parole che spesso i programmi DJ aggiungono ai titoli e che con la canzone non c'entrano
+DEFAULT_FILTER_WORDS = ["edit", "re-edit", "beatgrid", "grid", "custom", "bootleg", "rework",
+                        "HQ Audio", "Suona Meglio"]
+
+
+_JUNK_PARENS = re.compile(
+    r"[\(\[][^\)\]]*(\d+\s*_?k(?:bit|bps|b/s)|\b(?:aac|mp3|flac|wav|m4a|hq|official video|"
+    r"video ufficiale|lyrics?|audio)\b)[^\)\]]*[\)\]]", re.I)
+
+
+def filter_title(title, words=(), versions=True):
+    """Titolo per la lista salvata: senza le parole del filtro («edit», «beatgrid»…) e, con
+    versions=True, anche senza versioni e note da DJ («(Extended Mix)», «grid & break Maxim»,
+    «feat. …»). Se non resta niente, il titolo torna com'era."""
+    t = clean_title(title) if versions else (title or "")
+    if versions:   # «(128kbit_AAC)», «[320 kbps]», «(Official Video)»
+        t = _JUNK_PARENS.sub(" ", t)
+    for w in sorted((w.strip() for w in words if w and w.strip()), key=len, reverse=True):
+        pat = re.compile(r"(?<![\w'])" + re.escape(w) + r"(?![\w'])", re.I)
+        # mai la prima parola del titolo: «Edit Me Now» resta com'è
+        t = pat.sub(lambda m: " " if re.search(r"\w", t[:m.start()]) else m.group(0), t)
+    t = re.sub(r"\*{2,}", " ", t)                            # «**» rimasti
+    t = re.sub(r"[\(\[]\s*[\)\]]", " ", t)                  # parentesi rimaste vuote
+    t = re.sub(r"\s*[&+_]\s*(?=[&+_\s]|$)", " ", t)         # «&» rimasti soli
+    t = re.sub(r"\s+", " ", t).strip(" -–—_&+,;:/.")
+    return t or (title or "").strip()

@@ -292,3 +292,27 @@ def test_csv_compositori_solo_se_allineati(tmp_path):
     rows = csvlist.read_csv(str(p))
     assert rows[0].composers == ["Domenico Modugno", "Franco Migliacci"] and rows[0].level == "verde"
     assert rows[1].composers == [] and rows[1].artist == "Artista"
+
+
+@pytest.mark.parametrize("raw, clean", [
+    ("Africa grid&short Logic", "Africa"),
+    ("Living on my own grid&edit", "Living on my own"),
+    ("Hypnotic Tango grid", "Hypnotic Tango"),
+    ("Pretty Face custom edit", "Pretty Face"),
+    ("Take Me up (Gotta Get up) (128kbit_AAC) Suona Meglio", "Take Me up (Gotta Get up)"),
+    ("Feeling Good (Extended Mix)", "Feeling Good"),
+    ("Mousse T vs. Hot 'N' Juicy Horny (Mousse T's Extended Mix) **HQ Audio**",
+     "Mousse T vs. Hot 'N' Juicy Horny"),
+    ("Edit Me Now", "Edit Me Now"),                 # mai la prima parola
+    ("Grid", "Grid"),                               # se non resta niente, com'era
+    ("Body Talk", "Body Talk"),
+])
+def test_filtro_file_lista(raw, clean):
+    from bordero.text import DEFAULT_FILTER_WORDS, filter_title
+    assert filter_title(raw, DEFAULT_FILTER_WORDS) == clean
+
+
+def test_filtro_solo_parole():
+    from bordero.text import filter_title
+    assert filter_title("Feeling Good (Extended Mix) beatgrid", ["beatgrid"], versions=False) == \
+        "Feeling Good (Extended Mix)"

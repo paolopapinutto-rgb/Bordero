@@ -1,4 +1,5 @@
 """Finestra di Borderò: cartelle → brani con autori → lista salvabile."""
+import dataclasses
 import os
 import queue
 import subprocess
@@ -13,7 +14,7 @@ from . import (APP_NAME, __version__, covers, csvlist, discogs, export, gemini, 
                musicbrainz, updater)
 from .store import Memory, Row, data_dir, row_from_tags
 from .tags import read_tags, scan
-from .text import fmt_duration, join_names, norm, split_names
+from .text import DEFAULT_FILTER_WORDS, filter_title, fmt_duration, join_names, norm, split_names
 
 # archivio delle opere SIAE: la ricerca si fa a mano (il sito non permette ricerche
 # automatiche), l'app copia il titolo da incollare
@@ -144,6 +145,7 @@ class App:
         m.add_separator()
         item("⚙  Impostazioni Token", self.show_settings, busy_off=False)
         self._dg_item = m.index("end")
+        item("🧹  Filtro file lista…", self.show_filter, busy_off=False)
         item("⬇  Controlla aggiornamenti", lambda: self.check_updates(manual=True), busy_off=False)
         item("📄  Apri il registro degli errori", self.open_log, busy_off=False)
         item("ⓘ  Info", self.show_about, busy_off=False)
@@ -956,14 +958,16 @@ class App:
             return
         if not os.path.splitext(path)[1]:
             path += ".xlsx"
+        out_rows, filtered = self._filtered(rows)
         try:
-            export.save(rows, path)
+            export.save(out_rows, path)
         except Exception as e:  # noqa: BLE001
             messagebox.showerror(APP_NAME, f"Lista non salvata:\n{e}")
             return
         red = sum(1 for r in rows if r.level == "rosso")
         out = len(self.rows) - len(rows)
         self.v_status.set(f"Lista salvata: {path} · {len(rows)} brani su {len(self.rows)}" +
+                          (f" · {filtered} titoli puliti dal filtro" if filtered else "") +
                           (f" ({out} esclusi)" if out else "") +
                           (f" · {red} senza autori, da completare" if red else ""))
 
@@ -1058,6 +1062,89 @@ class App:
             side="right", padx=(0, 6))
         f.columnconfigure(1, weight=1)
         self._gemini_win, self._gemini_vars, self._gemini_apply = w, v, apply
+        return w
+
+    # ------------------------------------------------------------------ filtro della lista salvata
+    def _filter_settings(self):
+        st = self.memory.settings
+        return (st.get("filtro_attivo", True), st.get("filtro_versioni", True),
+                st.get("filtro_parole", list(DEFAULT_FILTER_WORDS)))
+
+    def _filtered(self, rows):
+        """Copie dei brani con i titoli puliti dal «Filtro file lista» (i brani nella lista
+        dell'app non cambiano). Restituisce anche quanti titoli sono cambiati."""
+        on, versions, words = self._filter_settings()
+        if not on:
+            return rows, 0
+        out, n = [], 0
+        for r in rows:
+            t = filter_title(r.title, words, versions)
+            n += t != r.title
+            out.append(dataclasses.replace(r, title=t) if t != r.title else r)
+        return out, n
+
+    def show_filter(self):
+        """«Filtro file lista»: parole da togliere dai titoli quando si salva la lista."""
+        on, versions, words = self._filter_settings()
+        w = tk.Toplevel(self.root)
+        w.title("Filtro file lista")
+        w.configure(bg=C["bg"])
+        w.transient(self.root)
+        f = ttk.Frame(w, padding=16)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text="Filtro dei titoli nella lista salvata", font=F_BOLD).pack(anchor="w")
+        ttk.Label(f, text="Quando salvi la lista, toglie dai titoli le parole che con la canzone "
+                          "non c'entrano.\nNella lista dell'app i titoli restano come sono.",
+                  style="Dim.TLabel", justify="left").pack(anchor="w", pady=(2, 10))
+        v_on = tk.BooleanVar(value=on)
+        v_ver = tk.BooleanVar(value=versions)
+        ttk.Checkbutton(f, text="Pulisci i titoli quando salvi la lista", variable=v_on).pack(anchor="w")
+        ttk.Checkbutton(f, text="Togli anche versioni e note da DJ: (Extended Mix), (Radio Edit), "
+                               "grid & break…, feat. …, (128kbit)", variable=v_ver).pack(anchor="w")
+        ttk.Label(f, text="Parole da togliere (una per riga; mai la prima parola del titolo):").pack(
+            anchor="w", pady=(10, 2))
+        txt = tk.Text(f, height=8, width=50, bg=C["panel"], fg=C["fg"], insertbackground=C["fg"],
+                      relief="flat", font=F)
+        txt.insert("1.0", "\n".join(words))
+        txt.pack(fill="x")
+        ttk.Label(f, text="Prova un titolo:").pack(anchor="w", pady=(10, 2))
+        v_try = tk.StringVar(value=next((r.title for r in self.rows if
+                                         filter_title(r.title, words, versions) != r.title),
+                                        "Living on my own grid&edit"))
+        ttk.Entry(f, textvariable=v_try, width=52).pack(fill="x")
+        res = ttk.Label(f, text="", style="Dim.TLabel")
+        res.pack(anchor="w", pady=(4, 0))
+
+        def cur_words():
+            return [x.strip() for x in txt.get("1.0", "end").splitlines() if x.strip()]
+
+        def preview(*_):
+            t = v_try.get()
+            res.configure(text="→ " + (filter_title(t, cur_words(), v_ver.get()) if v_on.get() else t))
+        for ev in ("<KeyRelease>",):
+            txt.bind(ev, preview)
+        v_try.trace_add("write", preview)
+        v_on.trace_add("write", preview)
+        v_ver.trace_add("write", preview)
+        preview()
+        bt = ttk.Frame(f)
+        bt.pack(fill="x", pady=(12, 0))
+
+        def defaults():
+            txt.delete("1.0", "end")
+            txt.insert("1.0", "\n".join(DEFAULT_FILTER_WORDS))
+            preview()
+
+        def save():
+            self.memory.settings.update(filtro_attivo=bool(v_on.get()),
+                                        filtro_versioni=bool(v_ver.get()),
+                                        filtro_parole=cur_words())
+            self.memory.save()
+            w.destroy()
+        ttk.Button(bt, text="Parole di base", command=defaults).pack(side="left")
+        ttk.Button(bt, text="Annulla", command=w.destroy).pack(side="right")
+        ttk.Button(bt, text="Salva", style="Accent.TButton", command=save).pack(side="right", padx=(0, 6))
+        self._filter_ui = (v_on, v_ver, txt, v_try, res, save)
         return w
 
     def show_settings(self):
