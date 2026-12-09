@@ -64,7 +64,12 @@ jobs:
           V=$(python -c "import bordero; print(bordero.__version__)")
           echo "BO_VERSION=$V" >> "$GITHUB_ENV"
       - name: Crea Bordero.exe (cartella)
-        run: python -m PyInstaller --noconfirm --clean --windowed --name Bordero --collect-submodules mutagen bordero_app.py
+        run: python -m PyInstaller --noconfirm --clean --windowed --name Bordero --collect-submodules mutagen --collect-data certifi bordero_app.py
+      - name: Controllo HTTPS dell'app compilata
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/Bordero/Bordero.exe -ArgumentList '--check-ssl' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Write-Error "HTTPS non funziona nell'app compilata (codice $($p.ExitCode))"; exit 1 }
       - name: Pacchetto portatile
         shell: pwsh
         run: |
@@ -127,7 +132,12 @@ jobs:
       - name: Crea Bordero.app
         run: |
           python -m PyInstaller --noconfirm --clean --windowed --name Bordero \
-            --osx-bundle-identifier it.audiolab.bordero --collect-submodules mutagen bordero_app.py
+            --osx-bundle-identifier it.audiolab.bordero --collect-submodules mutagen \
+            --collect-data certifi bordero_app.py
+      - name: Controllo HTTPS dell'app compilata
+        run: |
+          # senza variabili d'ambiente di Python, come quando l'app parte dal Finder
+          env -u SSL_CERT_FILE -u SSL_CERT_DIR dist/Bordero.app/Contents/MacOS/Bordero --check-ssl
       - name: Pacchetto
         run: |
           mkdir -p pacchetto

@@ -1,3 +1,4 @@
 mutagen>=1.47       # lettura dei tag (MP3, FLAC, M4A, WAV, AIFF, OGG…)
 openpyxl>=3.1       # export Excel
 reportlab>=4.0      # export PDF
+certifi>=2024.2     # certificati per le connessioni HTTPS (necessari sul Mac)

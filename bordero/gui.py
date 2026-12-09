@@ -1413,6 +1413,8 @@ class App:
 
 
 def main():
+    from .certs import use_bundled_certs
+    use_bundled_certs()
     root = tk.Tk()
     App(root)
     root.mainloop()
