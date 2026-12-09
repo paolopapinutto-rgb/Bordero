@@ -139,7 +139,7 @@ class App:
         m.add_checkbutton(label="Usa Gemini per i brani che non si trovano (serve la chiave)",
                           variable=self.v_ai)
         m.add_separator()
-        item("⚙  Impostazioni", self.show_settings, busy_off=False)
+        item("⚙  Impostazioni Token", self.show_settings, busy_off=False)
         self._dg_item = m.index("end")
         item("⬇  Controlla aggiornamenti", lambda: self.check_updates(manual=True), busy_off=False)
         item("📄  Apri il registro degli errori", self.open_log, busy_off=False)
@@ -364,10 +364,13 @@ class App:
 
     def _update_dg_label(self):
         self.v_dg.set("Discogs attivo" if self.dg else
-                      "Discogs spento: aggiungi il token in ⚙ Impostazioni")
+                      "Discogs spento: aggiungi il token in ⚙ Impostazioni Token")
         if hasattr(self, "menu"):
-            self.menu.entryconfigure(self._dg_item, label="⚙  Impostazioni (Discogs " +
-                                     ("attivo)" if self.dg else "spento)"))
+            # stato di tutti i token: ✓ aggiunto, ✗ manca
+            gem = bool(self.memory.settings.get("gemini_key"))
+            self.menu.entryconfigure(
+                self._dg_item, label="⚙  Impostazioni Token   (Discogs " +
+                ("✓" if self.dg else "✗") + " · Gemini " + ("✓" if gem else "✗") + ")")
 
     def _needs(self, row, force=False):
         if force:
@@ -517,7 +520,7 @@ class App:
                 self.dg.save()
             hint = ""
             if self.dg is None and any(not (r.composers or r.lyricists) for r in todo):
-                hint = " · per cercare anche su Discogs aggiungi il token in ⚙ Impostazioni"
+                hint = " · per cercare anche su Discogs aggiungi il token in ⚙ Impostazioni Token"
             if err["dg"]:
                 hint += " · Discogs non ha funzionato (vedi il registro degli errori)"
             if err["ai"]:
@@ -989,7 +992,7 @@ class App:
     def show_settings(self):
         """Token di Discogs (facoltativo): senza, si usa solo MusicBrainz."""
         w = tk.Toplevel(self.root)
-        w.title("Impostazioni")
+        w.title("Impostazioni Token")
         w.configure(bg=C["bg"])
         w.transient(self.root)
         f = ttk.Frame(w, padding=16)

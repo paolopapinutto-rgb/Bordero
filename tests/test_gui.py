@@ -581,3 +581,24 @@ def test_aggiornamenti(tmp_path, monkeypatch):
         assert app._update_win is None
     finally:
         app.quit()
+
+
+def test_impostazioni_token_stato(tmp_path):
+    """Menu «Altro»: «Impostazioni Token» con lo stato di Discogs e Gemini (✓ aggiunto, ✗ no)."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        label = lambda: app.menu.entrycget(app._dg_item, "label")  # noqa: E731
+        assert "Impostazioni Token" in label() and "Discogs ✗" in label() and "Gemini ✗" in label()
+        w = app.show_settings()
+        assert w.title() == "Impostazioni Token"
+        app._settings_token.set("token")
+        app._settings_gemini.set("chiave")
+        app._settings_save()
+        assert "Discogs ✓" in label() and "Gemini ✓" in label()
+    finally:
+        app.quit()

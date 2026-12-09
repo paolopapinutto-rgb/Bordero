@@ -4,7 +4,7 @@ ricerca su MusicBrainz e Discogs trova il brano giusto. Per verificare cerca su 
 Google e restituisce le pagine usate.
 
 Gemini NON fornisce gli autori: quelli arrivano sempre da MusicBrainz o Discogs.
-Serve una chiave gratuita di Google AI Studio (Altro → Impostazioni)."""
+Serve una chiave gratuita di Google AI Studio (Altro → Impostazioni Token)."""
 import json
 import re
 import time
@@ -105,7 +105,7 @@ class Client:
                 (e.code in (401, 403) and not msg) or "PERMISSION_DENIED" in status
             if key_bad:
                 raise GeminiError("Gemini non accetta la chiave: controllala in Altro → "
-                                  "Impostazioni con «Prova Gemini»." + detail, key_problem=True)
+                                  "Impostazioni Token con «Prova Gemini»." + detail, key_problem=True)
             if e.code == 429:
                 raise GeminiError("Gemini: limite gratuito raggiunto per ora, con tutti i modelli "
                                   "provati. Riprova più tardi (si azzera ogni giorno)." + detail,

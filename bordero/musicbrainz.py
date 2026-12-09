@@ -106,7 +106,7 @@ class Client:
                 if e.code in (401, 403) and self.service == "Discogs":
                     raise NetworkError("Discogs non accetta il token (errore "
                                        f"{e.code}{': ' + why if why else ''}). Controllalo in "
-                                       "Altro → Impostazioni con «Prova Discogs».") from e
+                                       "Altro → Impostazioni Token con «Prova Discogs».") from e
                 raise NetworkError(f"{self.service} ha risposto {e.code}"
                                    f"{': ' + why if why else ''}") from e
             except (urllib.error.URLError, TimeoutError, OSError) as e:
