@@ -12,7 +12,8 @@ BORDERÒ – autori dei brani per il programma musicale
    Spazio sui brani selezionati). All'inizio sono tutti spuntati.
 3. «2 Cerca autori»: per i brani spuntati senza autori cerca compositori e
    autori del testo prima su Discogs (se hai messo il token in «Altro →
-   Impostazioni Token»), poi su MusicBrainz (gratis). Per quelli che non trova,
+   Impostazioni Token»), poi su MusicBrainz (gratis), poi su Genius (con il
+   suo token). Per quelli che non trova,
    se hai messo la chiave di Gemini, Gemini corregge titolo e artista e la
    ricerca riparte con quei nomi (i risultati restano gialli). Il brano che
    sta cercando è evidenziato. Durante la ricerca il pulsante diventa «Ferma».
@@ -27,6 +28,8 @@ BORDERÒ – autori dei brani per il programma musicale
    riparte con i nomi corretti. Non fornisce gli autori. Serve una chiave
    gratuita di Google AI Studio: «Altro → Impostazioni Token».
 5. «3 Salva lista»: Excel, CSV, PDF o testo. Contiene solo i brani spuntati.
+   Il «Filtro file lista» (in Altro) toglie dai titoli parole come edit,
+   beatgrid, grid, custom: nella lista dell'app i titoli restano come sono.
 
 Tasto destro sul brano: «Ripeti scansione», «Chiedi a Gemini», «Rendi attendibile»
 (verde, per i brani che hai controllato), spunta, togli.
@@ -34,7 +37,8 @@ Tasto destro sul brano: «Ripeti scansione», «Chiedi a Gemini», «Rendi atten
 Aggiornamenti: all'avvio Borderò avvisa se c'è una versione nuova («Aggiorna»).
 
 Nel menu «Altro»: aggiungere un'altra cartella, svuotare la lista, copertine,
-cercare di nuovo i selezionati, opzioni, Impostazioni Token (Discogs, Gemini),
+cercare di nuovo i selezionati, opzioni, Impostazioni Token (Discogs, Genius, Gemini),
+Filtro file lista (pulisce i titoli nel file salvato),
 registro degli errori, controllo degli aggiornamenti.
 
 I file audio non vengono modificati, tranne quando chiedi le copertine. Prima

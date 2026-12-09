@@ -1,6 +1,10 @@
-## Borderò 0.4
+## Borderò 0.4.5
 
 **Novità:**
+- **Genius** come fonte di autori, dopo Discogs e MusicBrainz (ordine: Discogs → MusicBrainz → Genius → Gemini). Gli autori di Genius restano gialli (dati inseriti dagli utenti). Token gratuito in Altro → Impostazioni Token, con «Prova Genius»; link «Genius» nel riquadro del brano.
+- **Filtro file lista** (Altro): quando salvi, toglie dai titoli parole come edit, beatgrid, grid, custom… (elenco modificabile) e, se vuoi, versioni e note da DJ. Nella lista dell'app i titoli restano come sono.
+
+**Dalla 0.4:**
 - **Aggiornamento in un clic:** all'avvio Borderò controlla se c'è una versione nuova e propone «Aggiorna» (Windows: scarica e avvia l'installer; Mac: scarica lo zip giusto in Download e lo apre). Anche da Altro → Controlla aggiornamenti. *Dalla 0.3.1 o prima va scaricata a mano un'ultima volta.*
 - **Rendi attendibile (verde):** tasto destro sui brani che hai controllato.
 - **Impostazioni Token:** il menu mostra lo stato di tutti i token (Discogs ✓/✗ · Gemini ✓/✗).
