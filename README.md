@@ -10,3 +10,7 @@ App per Windows e Mac che legge i brani di una o più cartelle e prepara l'elenc
 Avvio dal codice: `pip install -r requirements.txt` e poi `python -m bordero`.
 
 Realizzato da AudioLab.
+
+## Licenza
+
+GPL-3.0 - vedi il file [LICENSE](LICENSE).
