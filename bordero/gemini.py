@@ -44,16 +44,18 @@ SCHEMA = {
     "required": ["title", "artist", "original_title", "original_artist", "note"],
 }
 
-# prima i modelli che nel piano gratuito hanno anche la ricerca Google; i più nuovi spesso
-# sono solo a pagamento (Google risponde subito «quota esaurita»)
-PREFERRED = ("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite",
-             "gemini-2.0-flash", "gemini-flash-lite-latest")
+# prima i modelli del piano gratuito; i più nuovi spesso sono solo a pagamento (Google risponde
+# subito «quota esaurita»). I 2.5 non sono più disponibili per le chiavi nuove (Google indica il
+# 3.5 flash-lite); un modello che risponde «non esiste» viene saltato per tutta la sessione.
+PREFERRED = ("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest",
+             "gemini-2.0-flash")
 _SKIP = ("lite", "image", "tts", "audio", "live", "embedding", "exp", "vision", "thinking")
 
 
 class GeminiError(Exception):
-    def __init__(self, msg, key_problem=False, quota=False, retry=0.0):
+    def __init__(self, msg, key_problem=False, quota=False, retry=0.0, code=0):
         super().__init__(msg)
+        self.code = code              # codice HTTP (404: modello che non esiste più)
         self.key_problem = key_problem
         self.quota = quota            # 429: limite del modello (al minuto o al giorno)
         self.retry = retry            # secondi da aspettare, se Google lo dice
@@ -89,6 +91,8 @@ class Client:
         self.model = model
         self.models = [model] if model else []
         self.sleep = time.sleep
+        self.gone = set()             # modelli che rispondono «non esiste più»: non si riprovano
+        self.no_web = False           # ricerca web esaurita: per questa ricerca si va senza
 
     def _call(self, path, body=None):
         data = json.dumps(body).encode("utf-8") if body is not None else None
@@ -99,7 +103,7 @@ class Client:
             return json.loads(self.fetch(req).decode("utf-8"))
         except urllib.error.HTTPError as e:
             msg, status, retry = _google_error(e)
-            log(f"Gemini {e.code} su {path.split('?')[0]}: {status} {msg}")
+            log(f"Gemini {e.code} su {path.split('?')[0]}: {status} {msg[:160]}")
             detail = f"\n\nRisposta di Google: {msg}" if msg else ""
             key_bad = "API_KEY" in status or "api key" in msg.lower() or \
                 (e.code in (401, 403) and not msg) or "PERMISSION_DENIED" in status
@@ -109,8 +113,8 @@ class Client:
             if e.code == 429:
                 raise GeminiError("Gemini: limite gratuito raggiunto per ora, con tutti i modelli "
                                   "provati. Riprova più tardi (si azzera ogni giorno)." + detail,
-                                  quota=True, retry=retry)
-            raise GeminiError(f"Gemini ha risposto con un errore ({e.code})." + detail)
+                                  quota=True, retry=retry, code=429)
+            raise GeminiError(f"Gemini ha risposto con un errore ({e.code})." + detail, code=e.code)
         except (urllib.error.URLError, OSError, ValueError) as e:
             log(f"Gemini non raggiungibile: {e}")
             raise GeminiError(f"Gemini non raggiungibile: controlla la connessione ({e}).")
@@ -154,8 +158,8 @@ class Client:
         last = None
         models = ([self.model] if self.model else []) + \
             [m for m in self.pick_models() if m != self.model]
-        for model in models:
-            variants = [True, False] if web else [False]
+        for model in [m for m in models if m not in self.gone]:
+            variants = [True, False] if web and not self.no_web else [False]
             for use_web in variants:
                 b = json.loads(json.dumps(body))
                 if use_web:
@@ -178,9 +182,20 @@ class Client:
                             self.sleep(e.retry + 1)
                             waited = True
                             continue
-                        log(f"Gemini {model}{' con ricerca web' if use_web else ''}: "
-                            f"non va, provo {'senza ricerca web' if use_web else 'un altro modello'}")
+                        if e.code == 404:
+                            self.gone.add(model)
+                            if self.model == model:
+                                self.model = None
+                            log(f"Gemini {model}: non disponibile, non lo provo più")
+                        elif use_web and e.quota:
+                            self.no_web = True
+                            log("Gemini: ricerca web esaurita, per questa ricerca continuo senza")
+                        else:
+                            log(f"Gemini {model}{' con ricerca web' if use_web else ''}: non va, "
+                                f"provo {'senza ricerca web' if use_web else 'un altro modello'}")
                         break
+                if model in self.gone:
+                    break
         raise last or GeminiError("Gemini non ha risposto.")
 
     def correct(self, title, artist, web=True):
