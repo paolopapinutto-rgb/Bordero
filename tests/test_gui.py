@@ -999,3 +999,33 @@ def test_nome_file_titolo_artista(tmp_path, monkeypatch):
         assert mem.settings["nome_file"] == "at"
     finally:
         app.quit()
+
+
+def test_inversione_automatica(tmp_path, monkeypatch):
+    """File «Titolo - Artista» letto come «Artista - Titolo»: non si trova, si prova al contrario,
+    si trova e titolo e artista vengono scambiati (giallo, da controllare)."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    from test_tags import _wav
+    pytest.importorskip("mutagen")
+    music = tmp_path / "musica"
+    music.mkdir()
+    _wav(music / "Get Lucky - Daft Punk.wav")
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        monkeypatch.setattr(gui.filedialog, "askdirectory", lambda **k: str(music))
+        app.add_folder()
+        _pump(root, lambda: not app.busy and len(app.rows) == 1)
+        row = app.rows[0]
+        assert (row.title, row.artist) == ("Daft Punk", "Get Lucky")       # letto al contrario
+        app.search()
+        _pump(root, lambda: not app.busy)
+        assert (row.title, row.artist) == ("Get Lucky", "Daft Punk")
+        assert row.composers and row.level == "giallo" and "invertiti nel nome" in row.note
+        assert row.name_order == "mano"
+        assert app.tree.item(str(id(row)), "values")[1] == "Get Lucky"
+    finally:
+        app.quit()
