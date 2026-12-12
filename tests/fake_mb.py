@@ -102,3 +102,24 @@ class FakeFetch:
                 raise urllib.error.HTTPError(url, 404, "not found", {}, None)
             return RECORDINGS[rid]
         raise AssertionError("richiesta inattesa: " + url)
+
+
+class BusyFetch(FakeFetch):
+    """MusicBrainz occupato: risponde 503 per le richieste che contengono una delle parole
+    indicate (o per tutte, le prime `times` volte), poi come FakeFetch."""
+
+    def __init__(self, words=(), times=0, retry_after="3"):
+        super().__init__()
+        self.words, self.times, self.retry_after = [w.lower() for w in words], times, retry_after
+        self.busy = 0
+
+    def __call__(self, url):
+        import io
+        import urllib.error
+        low = urllib.parse.unquote_plus(url).lower()
+        if (self.times and self.busy < self.times) or any(w in low for w in self.words):
+            self.busy += 1
+            self.urls.append(url)
+            raise urllib.error.HTTPError(url, 503, "busy", {"Retry-After": self.retry_after},
+                                         io.BytesIO(b"The MusicBrainz web server is currently busy."))
+        return super().__call__(url)

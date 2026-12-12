@@ -848,3 +848,38 @@ def test_archivio_da_memoria_e_aggiungi_verdi(tmp_path, monkeypatch):
         assert app.add_greens_to_archive() == 0 and infos               # lista vuota: spiega
     finally:
         app.quit()
+
+
+def test_musicbrainz_occupato_non_ferma_la_ricerca(tmp_path, monkeypatch):
+    """MusicBrainz occupato per un brano: un avviso, gli altri brani vengono cercati, quel brano
+    resta da riprovare e la ricerca successiva lo riprende."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import BusyFetch
+    p = tmp_path / "serata.csv"
+    p.write_text("#;Title;Artist\n1;Get Lucky;Daft Punk\n2;Brano ignoto;Nessuno\n", encoding="utf-8")
+    fetch = BusyFetch(words=["get lucky"])
+    client = musicbrainz.Client(None, fetch=fetch, interval=0)
+    client.sleep = lambda s: None
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")), client=client)
+    try:
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 2)
+        warns = []
+        monkeypatch.setattr(gui.messagebox, "showwarning", lambda *a, **k: warns.append(a))
+        app.search()
+        _pump(root, lambda: not app.busy)
+        lucky, other = app.rows
+        assert len(warns) == 1 and "occupato" in warns[0][1]
+        assert not lucky.searched and "verrà riprovato" in lucky.note
+        assert other.searched                                  # la ricerca è andata avanti
+        assert "MusicBrainz occupato per 1 brani" in app.v_status.get()
+        assert client.patience == 4                            # ripristinata alla fine
+        fetch.words = []                                       # MusicBrainz di nuovo libero
+        app.search()
+        _pump(root, lambda: not app.busy)
+        assert lucky.searched and lucky.composers
+    finally:
+        app.quit()

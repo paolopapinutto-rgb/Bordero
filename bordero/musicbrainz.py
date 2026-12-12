@@ -34,6 +34,10 @@ class NetworkError(Exception):
     pass
 
 
+class BusyError(NetworkError):
+    """Il sito è occupato (503/429) anche dopo le attese: il brano va riprovato più tardi."""
+
+
 class Client:
     """Richieste a un servizio JSON (MusicBrainz, Discogs) con limite di velocità,
     tentativi e memoria su disco."""
@@ -47,6 +51,8 @@ class Client:
         self.cache = {}
         self._fetch = fetch or self._http
         self.interval = interval
+        self.sleep = time.sleep
+        self.patience = 4            # tentativi in più quando il sito è occupato
         self._lock = threading.Lock()
         self._last = 0.0
         self._dirty = 0
@@ -83,8 +89,9 @@ class Client:
         url = self.api + path + ("?" + urllib.parse.urlencode(sorted(params.items())) if params else "")
         if url in self.cache:
             return self.cache[url]
-        delay = 2.0
-        for attempt in range(5):
+        delay = 5.0
+        busy = 0
+        for attempt in range(8):
             with self._lock:
                 wait = self._last + self.interval - time.monotonic()
                 if wait > 0:
@@ -97,10 +104,25 @@ class Client:
                 if e.code == 404:
                     data = None
                     break
-                if e.code in (429, 503) and attempt < 4:   # troppo veloci: si aspetta
-                    time.sleep(delay)
-                    delay *= 2
-                    continue
+                if e.code in (429, 503):
+                    # occupato o troppe richieste: si aspetta (quanto dice il sito, se lo dice),
+                    # sempre di più, e si rallenta per il resto della ricerca
+                    why = _error_text(e)
+                    self.interval = min(max(self.interval, 1.0) * 1.5, 4.0)
+                    if busy < self.patience:
+                        busy += 1
+                        try:
+                            after = float(e.headers.get("Retry-After") or 0)
+                        except (TypeError, ValueError, AttributeError):
+                            after = 0
+                        wait = min(max(after, delay), 60.0)
+                        log(f"{self.service} {e.code} (occupato): aspetto {wait:.0f} s")
+                        self.sleep(wait)
+                        delay = min(delay * 2, 60.0)
+                        continue
+                    log(f"{self.service} {e.code} su {path}: {why}")
+                    raise BusyError(f"{self.service} è occupato ({e.code}"
+                                    f"{': ' + why if why else ''}).") from e
                 why = _error_text(e)
                 log(f"{self.service} {e.code} su {path}: {why}")
                 if e.code in (401, 403) and self.service in ("Discogs", "Genius"):
@@ -111,7 +133,7 @@ class Client:
                                    f"{': ' + why if why else ''}") from e
             except (urllib.error.URLError, TimeoutError, OSError) as e:
                 if attempt < 2:
-                    time.sleep(delay)
+                    self.sleep(2.0 * (attempt + 1))
                     continue
                 log(f"{self.service} non raggiungibile ({path}): {e}")
                 raise NetworkError(f"{self.service} non raggiungibile: controlla internet ({e})") from e

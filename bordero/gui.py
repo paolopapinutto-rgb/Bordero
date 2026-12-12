@@ -436,7 +436,8 @@ class App:
 
         def job():
             found = 0
-            err = {"dg": "", "mb": "", "ai": "", "gn": ""}
+            err = {"dg": "", "mb": "", "ai": "", "gn": "", "busy": 0}
+            self.client.patience = 4
 
             def has(r):
                 return r is not None and bool(r["composers"] or r["lyricists"])
@@ -490,15 +491,28 @@ class App:
                                 res, src, found_note = dg, "Discogs", dg["note"]
                                 row.work_title = row.work_title or dg["work_title"]
                             notes.append(dg["note"])
-                    # 2. MusicBrainz
+                    # 2. MusicBrainz (se è occupato non si ferma tutto: il brano resta «da
+                    #    cercare» su MusicBrainz e si prova con le altre fonti)
                     if not has(res) and (force or not row.searched):
-                        mb = try_mb(row, q_title, q_artist, label, row.mb_recording)
-                        row.searched = True
-                        row.mb_recording = mb["mb_recording"] or row.mb_recording
-                        row.work_title, row.iswc = mb["work_title"] or row.work_title, mb["iswc"]
-                        if has(mb):
-                            res, src, found_note = mb, "MusicBrainz", mb["note"]
-                        notes.append(mb["note"])
+                        try:
+                            mb = try_mb(row, q_title, q_artist, label, row.mb_recording)
+                        except musicbrainz.BusyError as e:
+                            mb = None
+                            err["busy"] += 1
+                            if err["busy"] == 1:
+                                self._post("warn", str(e) + "\n\nI brani che non riesce a cercare "
+                                           "ora restano da riprovare: premi di nuovo «Cerca "
+                                           "autori» tra qualche minuto. Intanto si continua con "
+                                           "le altre fonti.")
+                            self.client.patience = 1      # niente lunghe attese per i prossimi
+                            notes.append("MusicBrainz occupato: verrà riprovato")
+                        if mb is not None:
+                            row.searched = True
+                            row.mb_recording = mb["mb_recording"] or row.mb_recording
+                            row.work_title, row.iswc = mb["work_title"] or row.work_title, mb["iswc"]
+                            if has(mb):
+                                res, src, found_note = mb, "MusicBrainz", mb["note"]
+                            notes.append(mb["note"])
                     # 3. Genius
                     if not has(res) and (force or not row.searched_genius):
                         gn = try_genius(row, q_title, q_artist, label)
@@ -533,7 +547,10 @@ class App:
                                 done.add((norm(t), norm(a)))
                                 got, where = try_discogs(row, t, a, label), "Discogs"
                                 if not has(got):
-                                    got, where = try_mb(row, t, a, label), "MusicBrainz"
+                                    try:
+                                        got, where = try_mb(row, t, a, label), "MusicBrainz"
+                                    except musicbrainz.BusyError:
+                                        got = None
                                 if not has(got):
                                     got, where = try_genius(row, t, a, label), "Genius"
                                 if has(got):
@@ -575,6 +592,10 @@ class App:
                 hint = " · per cercare anche su Discogs aggiungi il token in ⚙ Impostazioni Token"
             if err["dg"]:
                 hint += " · Discogs non ha funzionato (vedi il registro degli errori)"
+            self.client.patience = 4
+            if err["busy"]:
+                hint += (f" · MusicBrainz occupato per {err['busy']} brani: premi di nuovo «Cerca "
+                         "autori» tra qualche minuto")
             if err["gn"]:
                 hint += " · Genius non ha funzionato"
             if err["ai"]:
