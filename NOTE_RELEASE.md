@@ -1,6 +1,10 @@
-## Borderò 0.4.7
+## Borderò 0.4.8
 
-**Novità:**
+**Correzioni:**
+- **MusicBrainz occupato** («server busy», errore 503): prima la ricerca si fermava. Ora Borderò aspetta di più (quanto chiede MusicBrainz, fino a un minuto) e rallenta; se resta occupato, la ricerca continua con Discogs, Genius e Gemini, con un solo avviso. I brani saltati restano «MusicBrainz occupato: verrà riprovato» e alla prossima «Cerca autori» vengono ricercati.
+- **Gemini:** Google ha ritirato per le chiavi nuove i modelli 2.5 Flash (errore 404). Ora si usa per primo Gemini 3.5 Flash-Lite; i modelli ritirati si provano una volta sola e poi si saltano. Se la ricerca web di Gemini ha esaurito la quota gratuita, per il resto della ricerca si va subito senza (prima si riprovava a ogni brano). Registro degli errori molto più corto.
+
+**Dalla 0.4.7:**
 - **Archivio dei brani sicuri:** i brani che confermi tu (corretti nel riquadro o resi verdi con «Rendi attendibile») vengono salvati; quando ricompaiono, da qualunque cartella o CSV (anche con «grid&edit» nel titolo), sono subito verdi e la ricerca li salta. Le conferme già fatte prima (brani corretti a mano in memoria) entrano da sole. «➕ Aggiungi i verdi della lista» mette nell'archivio tutti i verdi della lista, dopo una conferma. Gestione da Altro → «Archivio brani sicuri…»: cerca, togli, esporta e importa (per portarlo tra Windows e Mac).
 - **Contatore del tempo** durante la ricerca («⏱ 1:23»), alla fine il totale e i secondi per brano.
 
