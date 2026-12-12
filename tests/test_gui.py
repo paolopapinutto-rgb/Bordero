@@ -919,3 +919,31 @@ def test_fonti_spente_ricordate(tmp_path):
         assert "Tutte le fonti sono spente" in app.v_status.get()
     finally:
         app.quit()
+
+
+def test_inverti_titolo_e_artista(tmp_path, monkeypatch):
+    """Tasto destro → «Inverti titolo e artista»: per i file «Titolo - Artista»."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    p = tmp_path / "serata.csv"
+    p.write_text("#;Title;Artist\n1;Daft Punk;Get Lucky\n", encoding="utf-8")
+    root = _tk()
+    mem = Memory(str(tmp_path / "mem.json"))
+    app = gui.App(root, memory=mem, client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 1)
+        row = app.rows[0]
+        assert "Inverti titolo e artista" in app.row_menu.entrycget(7, "label")
+        app.tree.selection_set(str(id(row)))
+        root.update()
+        app.row_menu.invoke(7)
+        assert (row.title, row.artist) == ("Get Lucky", "Daft Punk")
+        assert app.tree.item(str(id(row)), "values")[1] == "Get Lucky"
+        _pump(root, lambda: not app.busy)                     # cercato subito con i nomi giusti
+        assert row.composers and row.searched and "Nile Rodgers" in ", ".join(row.composers)
+        assert Memory.key(row.path) in mem.rows and mem.rows[Memory.key(row.path)]["title"] == "Get Lucky"
+    finally:
+        app.quit()

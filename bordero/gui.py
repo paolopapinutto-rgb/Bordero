@@ -268,6 +268,8 @@ class App:
         self.row_menu.add_separator()
         self.row_menu.add_command(label="☑  Spunta / togli la spunta", command=self.toggle_selected)
         self.row_menu.add_command(label="Togli dalla lista", command=self.remove_selected)
+        self.row_menu.add_separator()
+        self.row_menu.add_command(label="⇄  Inverti titolo e artista", command=self.swap_selected)
         for seq in ("<Button-3>",) + (("<Button-2>", "<Control-Button-1>")
                                       if sys.platform == "darwin" else ()):
             self.tree.bind(seq, self._on_right_click)
@@ -923,6 +925,32 @@ class App:
         self.v_status.set(f"{len(ok)} brani resi attendibili" +
                           (f" · {skipped} senza autori lasciati com'erano" if skipped else ""))
 
+    def swap_selected(self):
+        """«Inverti titolo e artista»: per i file chiamati «Titolo - Artista». Gli autori trovati
+        con i nomi sbagliati si tolgono e il brano viene cercato di nuovo; quelli dei tag, scritti
+        a mano o dell'archivio restano."""
+        sel = self._selected_rows()
+        if not sel or self.busy:
+            return
+        again = []
+        for r in sel:
+            r.title, r.artist = r.artist, r.title
+            if r.source not in ("tag", "a mano", "archivio"):
+                r.composers, r.lyricists, r.source, r.confidence = [], [], "", 0.0
+                r.searched = r.searched_dg = r.searched_ai = r.searched_genius = False
+                r.mb_recording = r.discogs_release = r.genius_url = ""
+                r.work_title = r.iswc = ""
+                r.note = "titolo e artista invertiti"
+                if not self.archive.apply(r):       # se non è già confermato, si ricerca
+                    again.append(r)
+            self.memory.put(r)
+            self._refresh_row(r)
+        self.memory.save()
+        self._on_select()
+        self.v_status.set(f"Titolo e artista invertiti per {len(sel)} brani")
+        if again:
+            self.search(again, force=True)
+
     def _on_right_click(self, e):
         """Tasto destro su un brano: lo seleziona (se non lo era già) e apre il menu."""
         iid = self.tree.identify_row(e.y)
@@ -937,6 +965,7 @@ class App:
         self.row_menu.entryconfigure(1, state=busy if one else "disabled")
         self.row_menu.entryconfigure(2, state=busy)
         self.row_menu.entryconfigure(5, state=busy)
+        self.row_menu.entryconfigure(7, state=busy)
         try:
             self.row_menu.tk_popup(e.x_root, e.y_root)
         finally:
