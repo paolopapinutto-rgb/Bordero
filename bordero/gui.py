@@ -422,6 +422,8 @@ class App:
     def search(self, rows=None, force=False):
         if self.busy:
             return
+        if self._gemini is not None:
+            self._gemini.no_web = False      # a ogni ricerca si riprova anche la ricerca web
         if rows is None:
             # «Cerca autori»: solo i brani spuntati, a meno di «anche i non spuntati»
             rows = self.rows if self.v_unchk.get() else self.checked_rows()
