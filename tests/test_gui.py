@@ -870,7 +870,7 @@ def test_musicbrainz_occupato_non_ferma_la_ricerca(tmp_path, monkeypatch):
         warns = []
         monkeypatch.setattr(gui.messagebox, "showwarning", lambda *a, **k: warns.append(a))
         app.search()
-        _pump(root, lambda: not app.busy)
+        _pump(root, lambda: not app.busy and warns)
         lucky, other = app.rows
         assert len(warns) == 1 and "occupato" in warns[0][1]
         assert not lucky.searched and "verrà riprovato" in lucky.note
