@@ -191,6 +191,7 @@ class App:
 
         self.v_sub = tk.BooleanVar(value=self.memory.settings.get("sottocartelle", True))
         self.v_all = tk.BooleanVar(value=self.memory.settings.get("cerca_tutti", False))
+        self.v_order = tk.StringVar(value=self.memory.settings.get("nome_file", "at"))
         self.v_dg = tk.StringVar()
         more = ttk.Menubutton(tb, text="⋯  Altro")
         more.pack(side="right")
@@ -212,6 +213,12 @@ class App:
         m.add_checkbutton(label="Anche le sottocartelle", variable=self.v_sub)
         m.add_checkbutton(label="Cerca anche i brani che hanno già gli autori nei tag",
                           variable=self.v_all)
+        m.add_separator()
+        m.add_command(label="Nome dei file senza tag:", state="disabled")
+        m.add_radiobutton(label="      Artista - Titolo", variable=self.v_order, value="at",
+                          command=self.set_name_order)
+        m.add_radiobutton(label="      Titolo - Artista", variable=self.v_order, value="ta",
+                          command=self.set_name_order)
         m.add_separator()
         item("⚙  Impostazioni Token", self.show_settings, busy_off=False)
         self._dg_item = m.index("end")
@@ -422,6 +429,7 @@ class App:
         if self.busy:
             return
         sub = bool(self.v_sub.get())
+        order = self.v_order.get()
 
         def job():
             files = scan([f for f in folders if os.path.exists(f)], recursive=sub)
@@ -432,8 +440,22 @@ class App:
                 if self.cancel.is_set():
                     break
                 row = self.memory.get(p)
+                if row is not None and row.name_order == "?":   # ricordato da una versione
+                    info = read_tags(p)                          # vecchia: si riguarda il nome
+                    row.name_order = "at" if info.get("names_from_file") else ""
+                    if row.name_order and (norm(row.title), norm(row.artist)) != \
+                            (norm(info["title"]), norm(info["artist"])):
+                        row.name_order = "mano"      # nomi cambiati a mano: non si toccano
+                    self.memory.put(row)
                 if row is None:
                     row = row_from_tags(read_tags(p))
+                    self.memory.put(row)
+                if row.name_order in ("at", "ta") and row.name_order != order:
+                    self._swap_row(row)              # file «Titolo - Artista»
+                    row.name_order = order
+                    if not row.source:
+                        row.note = ("titolo e artista dal nome del file («Titolo - Artista»)"
+                                    if order == "ta" else "titolo/artista presi dal nome del file")
                     self.memory.put(row)
                 if self.archive.apply(row):          # già confermato: subito verde
                     self.memory.put(row)
@@ -925,6 +947,44 @@ class App:
         self.v_status.set(f"{len(ok)} brani resi attendibili" +
                           (f" · {skipped} senza autori lasciati com'erano" if skipped else ""))
 
+    def _swap_row(self, r):
+        """Scambia titolo e artista. Gli autori trovati con i nomi sbagliati si tolgono (non
+        quelli dei tag, a mano o dell'archivio). True se il brano va cercato di nuovo."""
+        r.title, r.artist = r.artist, r.title
+        if r.source in ("tag", "a mano", "archivio"):
+            return False
+        r.composers, r.lyricists, r.source, r.confidence = [], [], "", 0.0
+        r.searched = r.searched_dg = r.searched_ai = r.searched_genius = False
+        r.mb_recording = r.discogs_release = r.genius_url = ""
+        r.work_title = r.iswc = ""
+        r.note = "titolo e artista invertiti"
+        return not self.archive.apply(r)            # già confermato con i nomi giusti: verde
+
+    def _name_order_fix(self, r):
+        """Mette nel verso scelto in Altro (Artista - Titolo o Titolo - Artista) i brani che
+        hanno titolo e artista dal nome del file. True se li ha invertiti."""
+        want = self.v_order.get()
+        if r.name_order in ("at", "ta") and r.name_order != want:
+            self._swap_row(r)
+            r.name_order = want
+            return True
+        return False
+
+    def set_name_order(self):
+        """Cambiata l'impostazione «Nome dei file senza tag»: vale anche per la lista aperta."""
+        self.memory.settings["nome_file"] = self.v_order.get()
+        n = 0
+        for r in self.rows:
+            if self._name_order_fix(r):
+                self.memory.put(r)
+                self._refresh_row(r)
+                n += 1
+        self.memory.save()
+        self._on_select()
+        verso = "Titolo - Artista" if self.v_order.get() == "ta" else "Artista - Titolo"
+        self.v_status.set(f"Nomi dei file senza tag letti come «{verso}»" +
+                          (f": invertiti {n} brani, premi «Cerca autori»" if n else ""))
+
     def swap_selected(self):
         """«Inverti titolo e artista»: per i file chiamati «Titolo - Artista». Gli autori trovati
         con i nomi sbagliati si tolgono e il brano viene cercato di nuovo; quelli dei tag, scritti
@@ -934,15 +994,10 @@ class App:
             return
         again = []
         for r in sel:
-            r.title, r.artist = r.artist, r.title
-            if r.source not in ("tag", "a mano", "archivio"):
-                r.composers, r.lyricists, r.source, r.confidence = [], [], "", 0.0
-                r.searched = r.searched_dg = r.searched_ai = r.searched_genius = False
-                r.mb_recording = r.discogs_release = r.genius_url = ""
-                r.work_title = r.iswc = ""
-                r.note = "titolo e artista invertiti"
-                if not self.archive.apply(r):       # se non è già confermato, si ricerca
-                    again.append(r)
+            if self._swap_row(r):
+                again.append(r)
+            if r.name_order in ("at", "ta"):
+                r.name_order = "mano"               # deciso a mano: l'impostazione non lo tocca
             self.memory.put(r)
             self._refresh_row(r)
         self.memory.save()
