@@ -326,7 +326,8 @@ def test_musicbrainz_occupato_aspetta_e_riprova():
     waits = []
     c.sleep = waits.append
     res = musicbrainz.lookup(c, "Get Lucky", "Daft Punk")
-    assert res["composers"] and waits == [5.0, 10.0]           # Retry-After 3 < attesa minima
+    busy = [w for w in waits if w >= 5]                        # le altre sono il rallentamento
+    assert res["composers"] and busy == [5.0, 10.0]            # Retry-After 3 < attesa minima
     assert c.interval > 0                                      # da qui in poi più lento
 
 
@@ -337,4 +338,5 @@ def test_musicbrainz_sempre_occupato():
     c.sleep = waits.append
     with pytest.raises(musicbrainz.BusyError) as e:
         musicbrainz.lookup(c, "Get Lucky", "Daft Punk")
-    assert "occupato" in str(e.value) and len(waits) == 4 and max(waits) == 60.0
+    busy = [w for w in waits if w >= 5]
+    assert "occupato" in str(e.value) and len(busy) == 4 and max(busy) == 60.0

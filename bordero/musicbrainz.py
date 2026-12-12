@@ -95,7 +95,7 @@ class Client:
             with self._lock:
                 wait = self._last + self.interval - time.monotonic()
                 if wait > 0:
-                    time.sleep(wait)
+                    self.sleep(wait)
                 self._last = time.monotonic()
             try:
                 data = self._fetch(url)
