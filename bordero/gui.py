@@ -630,6 +630,22 @@ class App:
                             if has(gn):
                                 res, src, found_note = gn, "Genius", gn["note"]
                             notes.append(gn["note"])
+                    # 3b. titolo e artista dal nome del file: se non si trova, si prova al
+                    #     contrario (file chiamati «Titolo - Artista»); se così si trova, si
+                    #     scambiano nella lista. Giallo: è un'ipotesi da controllare
+                    if not has(res) and row.name_order in ("at", "ta") and q_title and q_artist:
+                        t, a = q_artist, q_title
+                        got, where = try_discogs(row, t, a, label), "Discogs"
+                        if not has(got):
+                            got, where = try_mb(row, t, a, label), "MusicBrainz"
+                        if not has(got):
+                            got, where = try_genius(row, t, a, label), "Genius"
+                        if has(got):
+                            row.title, row.artist = row.artist, row.title
+                            row.name_order = "mano"          # l'impostazione non lo rigira
+                            res, src = dict(got, confidence=min(got["confidence"], 0.8)), where
+                            found_note = ("titolo e artista erano invertiti nel nome del file: "
+                                          "scambiati · " + (got["note"] or "autori da " + where))
                     # 4. Gemini: corregge titolo e artista (o trova l'opera originale) e si
                     #    ricerca con quei nomi; gli autori arrivano sempre da Discogs/MusicBrainz
                     if not has(res) and gem is not None and on["ai"] and \
