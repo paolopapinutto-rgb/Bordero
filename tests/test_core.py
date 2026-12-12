@@ -316,3 +316,25 @@ def test_filtro_solo_parole():
     from bordero.text import filter_title
     assert filter_title("Feeling Good (Extended Mix) beatgrid", ["beatgrid"], versions=False) == \
         "Feeling Good (Extended Mix)"
+
+
+def test_musicbrainz_occupato_aspetta_e_riprova():
+    """503: si aspetta quanto dice il sito (o sempre di più) e si riprova; si rallenta."""
+    from fake_mb import BusyFetch
+    f = BusyFetch(times=2, retry_after="3")
+    c = musicbrainz.Client(None, fetch=f, interval=0)
+    waits = []
+    c.sleep = waits.append
+    res = musicbrainz.lookup(c, "Get Lucky", "Daft Punk")
+    assert res["composers"] and waits == [5.0, 10.0]           # Retry-After 3 < attesa minima
+    assert c.interval > 0                                      # da qui in poi più lento
+
+
+def test_musicbrainz_sempre_occupato():
+    from fake_mb import BusyFetch
+    c = musicbrainz.Client(None, fetch=BusyFetch(words=["get lucky"], retry_after="90"), interval=0)
+    waits = []
+    c.sleep = waits.append
+    with pytest.raises(musicbrainz.BusyError) as e:
+        musicbrainz.lookup(c, "Get Lucky", "Daft Punk")
+    assert "occupato" in str(e.value) and len(waits) == 4 and max(waits) == 60.0
