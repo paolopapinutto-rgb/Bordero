@@ -31,6 +31,15 @@ F = (FAMILY, 10)
 F_BOLD = (FAMILY, 10, "bold")
 
 
+SOURCE_NAMES = {"dg": "Discogs", "mb": "MusicBrainz", "gn": "Genius", "ai": "Gemini"}
+
+
+def _short_reason(text):
+    """Il motivo, in breve, per il menu «Fonti»: la prima frase dell'errore."""
+    first = str(text).strip().split("\n")[0]
+    return first if len(first) <= 90 else first[:87] + "…"
+
+
 class App:
     def __init__(self, root, memory=None, client=None, auto_update=None):
         # controllo degli aggiornamenti all'avvio: sì nell'app vera, no nei test
@@ -104,10 +113,56 @@ class App:
         st.map("TMenubutton", background=[("active", C["btn"])])
 
     SEARCH_TEXT = "2   🔍  Cerca autori"
+
+    # ------------------------------------------------------------------ fonti
+    def _source_toggled(self, k):
+        if self.v_src[k].get():                     # riaccesa a mano: il motivo non serve più
+            self._src_why.pop(k, None)
+        self._show_src_why()
+        self._save_sources()
+
+    def _show_src_why(self):
+        why = [f"{SOURCE_NAMES[k]} spento: {self._src_why[k]}" for k in ("dg", "mb", "gn", "ai")
+               if k in self._src_why and not self.v_src[k].get()]
+        self.v_src_why.set(" · ".join(why))
+        if not hasattr(self, "src_menu"):
+            return
+        for i, k in enumerate(("dg", "mb", "gn", "ai")):
+            label = SOURCE_NAMES[k]
+            if k == "ai":
+                label += "   (corregge i nomi, serve la chiave)"
+            if not self.v_src[k].get():
+                label += f"   —   spento: {self._src_why[k]}" if k in self._src_why else "   —   spento"
+            self.src_menu.entryconfigure(i, label=label)
+        n = sum(not v.get() for v in self.v_src.values())
+        self.btn_src.configure(text="Fonti" if not n else
+                               f"⚠  Fonti ({n} {'spenta' if n == 1 else 'spente'})")
+
+    def _save_sources(self):
+        self.memory.settings["fonti_spente"] = [k for k in ("dg", "mb", "gn")
+                                                if not self.v_src[k].get()]
+        self.memory.settings["fonti_motivo"] = dict(self._src_why)
+        self.memory.settings["gemini_auto"] = bool(self.v_ai.get())
+
+    def _switch_off(self, k, why):
+        """Una fonte si è bloccata: si spegne, si dice perché (nel menu «Fonti» e con un
+        avviso) e la ricerca continua con le altre. Va chiamata nel thread di Tk."""
+        self._src_why[k] = f"{why} ({time.strftime('%H:%M')})"
+        self.v_src[k].set(False)                    # (chiama _source_toggled)
+        self._show_src_why()
+        self._save_sources()
     STOP_TEXT = "■  Ferma"
 
     def _build(self):
         r = self.root
+        # fonti di ricerca: si spengono da sole quando si bloccano (con il motivo)
+        self.v_ai = tk.BooleanVar(value=self.memory.settings.get("gemini_auto", True))
+        off = set(self.memory.settings.get("fonti_spente", []))
+        self.v_src = {k: tk.BooleanVar(value=k not in off) for k in ("dg", "mb", "gn")}
+        self.v_src["ai"] = self.v_ai
+        self._src_why = {k: v for k, v in self.memory.settings.get("fonti_motivo", {}).items()
+                         if k in off or (k == "ai" and not self.v_ai.get())}
+        self.v_src_why = tk.StringVar()
         # i tre passi, in ordine: apri, cerca, salva; il resto sta nel menu «Altro»
         tb = ttk.Frame(r, padding=(8, 8, 8, 6))
         tb.pack(fill="x")
@@ -118,12 +173,24 @@ class App:
         self.btn_search.pack(side="left", padx=(8, 0))
         self.v_unchk = tk.BooleanVar(value=self.memory.settings.get("cerca_non_spuntati", False))
         ttk.Checkbutton(tb, text="anche i non spuntati", variable=self.v_unchk).pack(side="left", padx=(6, 0))
+        # «Fonti»: menu a tendina come «Altro», con le fonti di ricerca da accendere e spegnere
+        self.btn_src = ttk.Menubutton(tb, text="Fonti")
+        self.btn_src.pack(side="left", padx=(8, 0))
+        self.src_menu = tk.Menu(self.btn_src, tearoff=False, bg=C["panel"], fg=C["fg"],
+                                activebackground=C["sel"], activeforeground="#ffffff",
+                                selectcolor=C["fg"], disabledforeground=C["dim"], font=F)
+        for k in ("dg", "mb", "gn", "ai"):
+            self.src_menu.add_checkbutton(label=SOURCE_NAMES[k], variable=self.v_src[k])
+            self.v_src[k].trace_add("write", lambda *a, k=k: self._source_toggled(k))
+        self.src_menu.add_separator()
+        self.src_menu.add_command(label="Una fonte che si blocca si spegne da sola: qui vedi "
+                                        "il motivo e la riaccendi", state="disabled")
+        self.btn_src["menu"] = self.src_menu
         self.btn_save = ttk.Button(tb, text="3   💾  Salva lista", command=self.save_list)
         self.btn_save.pack(side="left", padx=(8, 0))
 
         self.v_sub = tk.BooleanVar(value=self.memory.settings.get("sottocartelle", True))
         self.v_all = tk.BooleanVar(value=self.memory.settings.get("cerca_tutti", False))
-        self.v_ai = tk.BooleanVar(value=self.memory.settings.get("gemini_auto", True))
         self.v_dg = tk.StringVar()
         more = ttk.Menubutton(tb, text="⋯  Altro")
         more.pack(side="right")
@@ -145,8 +212,6 @@ class App:
         m.add_checkbutton(label="Anche le sottocartelle", variable=self.v_sub)
         m.add_checkbutton(label="Cerca anche i brani che hanno già gli autori nei tag",
                           variable=self.v_all)
-        m.add_checkbutton(label="Usa Gemini per i brani che non si trovano (serve la chiave)",
-                          variable=self.v_ai)
         m.add_separator()
         item("⚙  Impostazioni Token", self.show_settings, busy_off=False)
         self._dg_item = m.index("end")
@@ -159,6 +224,7 @@ class App:
         more["menu"] = m
         self.menu = m
         self._update_dg_label()
+        self._show_src_why()
 
         self.v_folders = tk.StringVar()
         ttk.Label(r, textvariable=self.v_folders, style="Dim.TLabel", padding=(10, 0)).pack(fill="x")
@@ -406,9 +472,11 @@ class App:
         if (row.composers or row.lyricists) and not self.v_all.get():
             return False
         ai = self.v_ai.get() and bool(self.memory.settings.get("gemini_key"))
+        dg = self.dg is not None and self.v_src["dg"].get()
+        gn = self.gn is not None and self.v_src["gn"].get()
         missing = not (row.composers or row.lyricists)
-        return (not row.searched or (self.dg is not None and not row.searched_dg)
-                or (self.gn is not None and not row.searched_genius and missing)
+        return ((self.v_src["mb"].get() and not row.searched) or (dg and not row.searched_dg)
+                or (gn and not row.searched_genius and missing)
                 or (ai and not row.searched_ai and missing))
 
     def _gemini_client(self):
@@ -428,6 +496,10 @@ class App:
             # «Cerca autori»: solo i brani spuntati, a meno di «anche i non spuntati»
             rows = self.rows if self.v_unchk.get() else self.checked_rows()
         todo = [r for r in rows if self._needs(r, force)]
+        if not any(v.get() for v in self.v_src.values()):
+            self.v_status.set("Tutte le fonti sono spente: accendine almeno una dal pulsante "
+                              "«Fonti».")
+            return
         if not todo:
             self.v_status.set("Niente da cercare: i brani spuntati hanno già gli autori o sono già "
                               "stati cercati." if self.rows else
@@ -435,11 +507,22 @@ class App:
             return
 
         gem = self._gemini_client() if self.v_ai.get() else None
+        on = {k: bool(v.get()) for k, v in self.v_src.items()}     # letto qui, non nel thread
 
         def job():
             found = 0
-            err = {"dg": "", "mb": "", "ai": "", "gn": "", "busy": 0}
+            err = {"dg": "", "mb": "", "ai": "", "gn": "", "skipped": 0}
             self.client.patience = 4
+
+            def switch_off(k, e, why):
+                """La fonte k si è bloccata: spenta per questa ricerca e nel menu «Fonti»."""
+                on[k] = False
+                err[k] = str(e)
+                self._post("call", lambda: self._switch_off(k, why))
+                self._post("warn", f"{e}\n\nHo spento {SOURCE_NAMES[k]} (motivo: {why}): la "
+                           "ricerca continua con le altre fonti. Quando vuoi riaccendilo con la "
+                           f"voce «{SOURCE_NAMES[k]}» del pulsante «Fonti», accanto a «Cerca autori». I "
+                           "dettagli sono in Altro → Apri il registro degli errori.")
 
             def has(r):
                 return r is not None and bool(r["composers"] or r["lyricists"])
@@ -447,31 +530,38 @@ class App:
             def try_discogs(row, t, a, label):
                 """Discogs: risultato, o None se non c'è il token o se Discogs dà errore
                 (lo si dice una volta e si continua senza)."""
-                if self.dg is None or err["dg"]:
+                if self.dg is None or not on["dg"]:
                     return None
                 self._post("status", f"Cerco su Discogs {label}: {t}…")
                 try:
                     return discogs.lookup(self.dg, t, a, row.duration)
                 except musicbrainz.NetworkError as e:
-                    err["dg"] = str(e)
-                    self._post("warn", err["dg"] + "\n\nLa ricerca continua senza Discogs. I "
-                               "dettagli sono in Altro → Apri il registro degli errori.")
+                    switch_off("dg", e, _short_reason(e))
                     return None
 
             def try_genius(row, t, a, label):
-                if self.gn is None or err["gn"]:
+                if self.gn is None or not on["gn"]:
                     return None
                 self._post("status", f"Cerco su Genius {label}: {t}…")
                 try:
                     return genius.lookup(self.gn, t, a, row.duration)
                 except musicbrainz.NetworkError as e:
-                    err["gn"] = str(e)
-                    self._post("warn", err["gn"] + "\n\nLa ricerca continua senza Genius.")
+                    switch_off("gn", e, _short_reason(e))
                     return None
 
             def try_mb(row, t, a, label, rec=""):
+                """MusicBrainz: risultato, o None se è spento o si è appena bloccato (occupato,
+                non risponde): allora si spegne e il brano resta da cercare su MusicBrainz."""
+                if not on["mb"]:
+                    return None
                 self._post("status", f"Cerco su MusicBrainz {label}: {t}…")
-                return musicbrainz.lookup(self.client, t, a, row.duration, rec)
+                try:
+                    return musicbrainz.lookup(self.client, t, a, row.duration, rec)
+                except musicbrainz.NetworkError as e:
+                    why = "occupato" if isinstance(e, musicbrainz.BusyError) else \
+                        "non risponde" if "non raggiungibile" in str(e) else _short_reason(e)
+                    switch_off("mb", e, why)
+                    return None
 
             self._post("progress", 0, len(todo))
             for i, row in enumerate(todo):
@@ -493,22 +583,14 @@ class App:
                                 res, src, found_note = dg, "Discogs", dg["note"]
                                 row.work_title = row.work_title or dg["work_title"]
                             notes.append(dg["note"])
-                    # 2. MusicBrainz (se è occupato non si ferma tutto: il brano resta «da
-                    #    cercare» su MusicBrainz e si prova con le altre fonti)
+                    # 2. MusicBrainz (se si blocca si spegne: il brano resta «da cercare» su
+                    #    MusicBrainz e si prova con le altre fonti)
                     if not has(res) and (force or not row.searched):
-                        try:
-                            mb = try_mb(row, q_title, q_artist, label, row.mb_recording)
-                        except musicbrainz.BusyError as e:
-                            mb = None
-                            err["busy"] += 1
-                            if err["busy"] == 1:
-                                self._post("warn", str(e) + "\n\nI brani che non riesce a cercare "
-                                           "ora restano da riprovare: premi di nuovo «Cerca "
-                                           "autori» tra qualche minuto. Intanto si continua con "
-                                           "le altre fonti.")
-                            self.client.patience = 1      # niente lunghe attese per i prossimi
-                            notes.append("MusicBrainz occupato: verrà riprovato")
-                        if mb is not None:
+                        mb = try_mb(row, q_title, q_artist, label, row.mb_recording)
+                        if mb is None:
+                            err["skipped"] += 1
+                            notes.append("MusicBrainz spento: verrà cercato quando lo riaccendi")
+                        else:
                             row.searched = True
                             row.mb_recording = mb["mb_recording"] or row.mb_recording
                             row.work_title, row.iswc = mb["work_title"] or row.work_title, mb["iswc"]
@@ -526,14 +608,15 @@ class App:
                             notes.append(gn["note"])
                     # 4. Gemini: corregge titolo e artista (o trova l'opera originale) e si
                     #    ricerca con quei nomi; gli autori arrivano sempre da Discogs/MusicBrainz
-                    if not has(res) and gem is not None and not err["ai"] and \
+                    if not has(res) and gem is not None and on["ai"] and \
                             (force or not row.searched_ai):
                         self._post("status", f"Chiedo a Gemini {label}: {row.title}…")
                         try:
                             corr = gem.correct(row.title, row.artist)
                         except gemini.GeminiError as e:
-                            err["ai"] = str(e)
-                            self._post("warn", err["ai"] + "\n\nLa ricerca continua senza Gemini.")
+                            why = "chiave non accettata" if e.key_problem else \
+                                "limite gratuito esaurito" if e.quota else _short_reason(e)
+                            switch_off("ai", e, why)
                             corr = None
                         if corr is not None:
                             row.searched_ai = True
@@ -549,10 +632,7 @@ class App:
                                 done.add((norm(t), norm(a)))
                                 got, where = try_discogs(row, t, a, label), "Discogs"
                                 if not has(got):
-                                    try:
-                                        got, where = try_mb(row, t, a, label), "MusicBrainz"
-                                    except musicbrainz.BusyError:
-                                        got = None
+                                    got, where = try_mb(row, t, a, label), "MusicBrainz"
                                 if not has(got):
                                     got, where = try_genius(row, t, a, label), "Genius"
                                 if has(got):
@@ -595,15 +675,13 @@ class App:
             if err["dg"]:
                 hint += " · Discogs non ha funzionato (vedi il registro degli errori)"
             self.client.patience = 4
-            if err["busy"]:
-                hint += (f" · MusicBrainz occupato per {err['busy']} brani: premi di nuovo «Cerca "
-                         "autori» tra qualche minuto")
+            if err["skipped"]:
+                hint += (f" · MusicBrainz spento: {err['skipped']} brani da cercare lì quando lo "
+                         "riaccendi")
             if err["gn"]:
                 hint += " · Genius non ha funzionato"
             if err["ai"]:
                 hint += " · Gemini non ha funzionato"
-            if err["mb"]:
-                hint += " · ricerca interrotta: " + err["mb"]
             return f"Ricerca finita: autori trovati per {found} brani su {len(todo)}" + hint
         self._timer = (time.monotonic(), len(todo))
         self.v_timer.set("⏱ 0:00")
@@ -1443,6 +1521,11 @@ class App:
         ttk.Button(row, text="Prova Gemini", command=test_gem).pack(side="left", padx=(6, 0))
 
         def save():
+            s = self.memory.settings
+            for k, key, v in (("dg", "discogs_token", tok), ("gn", "genius_token", gntok),
+                              ("ai", "gemini_key", gkey)):
+                if v.get().strip() and v.get().strip() != s.get(key, ""):
+                    self.v_src[k].set(True)          # token nuovo: la fonte si riaccende
             self.memory.settings["discogs_token"] = tok.get().strip()
             self.memory.settings["gemini_key"] = gkey.get().strip()
             self.memory.settings["genius_token"] = gntok.get().strip()
@@ -1600,6 +1683,7 @@ class App:
                                     cerca_tutti=bool(self.v_all.get()),
                                     cerca_non_spuntati=bool(self.v_unchk.get()),
                                     gemini_auto=bool(self.v_ai.get()))
+        self._save_sources()
         self.memory.settings.pop("cartelle", None)
         self.memory.save()
         self.client.save()

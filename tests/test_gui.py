@@ -850,9 +850,9 @@ def test_archivio_da_memoria_e_aggiungi_verdi(tmp_path, monkeypatch):
         app.quit()
 
 
-def test_musicbrainz_occupato_non_ferma_la_ricerca(tmp_path, monkeypatch):
-    """MusicBrainz occupato per un brano: un avviso, gli altri brani vengono cercati, quel brano
-    resta da riprovare e la ricerca successiva lo riprende."""
+def test_musicbrainz_occupato_si_spegne(tmp_path, monkeypatch):
+    """MusicBrainz occupato: si spegne da solo con il motivo, la ricerca non si ferma, i brani
+    restano da cercare lì; riacceso, la ricerca successiva li riprende."""
     from bordero import gui, musicbrainz
     from bordero.store import Memory
     from fake_mb import BusyFetch
@@ -862,8 +862,10 @@ def test_musicbrainz_occupato_non_ferma_la_ricerca(tmp_path, monkeypatch):
     client = musicbrainz.Client(None, fetch=fetch, interval=0)
     client.sleep = lambda s: None
     root = _tk()
-    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")), client=client)
+    mem = Memory(str(tmp_path / "mem.json"))
+    app = gui.App(root, memory=mem, client=client)
     try:
+        root.geometry("1000x640")
         monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 2)
@@ -872,14 +874,48 @@ def test_musicbrainz_occupato_non_ferma_la_ricerca(tmp_path, monkeypatch):
         app.search()
         _pump(root, lambda: not app.busy and warns)
         lucky, other = app.rows
-        assert len(warns) == 1 and "occupato" in warns[0][1]
-        assert not lucky.searched and "verrà riprovato" in lucky.note
-        assert other.searched                                  # la ricerca è andata avanti
-        assert "MusicBrainz occupato per 1 brani" in app.v_status.get()
-        assert client.patience == 4                            # ripristinata alla fine
-        fetch.words = []                                       # MusicBrainz di nuovo libero
+        assert len(warns) == 1 and "occupato" in warns[0][1] and "Ho spento MusicBrainz" in warns[0][1]
+        assert not app.v_src["mb"].get()
+        assert "MusicBrainz spento: occupato" in app.v_src_why.get()
+        assert app.btn_src.cget("text") == "⚠  Fonti (1 spenta)"
+        assert "spento: occupato" in app.src_menu.entrycget(1, "label")
+        assert mem.settings["fonti_spente"] == ["mb"] and "occupato" in mem.settings["fonti_motivo"]["mb"]
+        assert not lucky.searched and not other.searched          # da cercare quando si riaccende
+        assert "verrà cercato" in lucky.note
+        assert "MusicBrainz spento: 2 brani" in app.v_status.get()
+        _shot(root, "fonti_spente.png")
+        assert client.patience == 4
+        app.search()                                              # spento: niente da cercare
+        assert not app.busy and "Niente da cercare" in app.v_status.get()
+        fetch.words = []                                          # MusicBrainz di nuovo libero
+        app.v_src["mb"].set(True)                                 # riacceso a mano
+        assert app.v_src_why.get() == "" and mem.settings["fonti_spente"] == []
+        assert app.btn_src.cget("text") == "Fonti"
+        assert app.src_menu.entrycget(1, "label") == "MusicBrainz"
         app.search()
         _pump(root, lambda: not app.busy)
-        assert lucky.searched and lucky.composers
+        assert lucky.searched and lucky.composers and other.searched
+    finally:
+        app.quit()
+
+
+def test_fonti_spente_ricordate(tmp_path):
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    mem = Memory(str(tmp_path / "mem.json"))
+    mem.settings.update(fonti_spente=["dg", "mb"], fonti_motivo={"mb": "non risponde (23:18)"},
+                        gemini_auto=False)
+    root = _tk()
+    app = gui.App(root, memory=mem, client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        assert not app.v_src["mb"].get() and not app.v_src["dg"].get()
+        assert app.v_src["gn"].get() and not app.v_src["ai"].get()
+        assert app.v_src_why.get() == "MusicBrainz spento: non risponde (23:18)"
+        app.v_src["gn"].set(False)
+        app.v_src["mb"].set(False)
+        app.v_src["dg"].set(False)
+        app.search()
+        assert "Tutte le fonti sono spente" in app.v_status.get()
     finally:
         app.quit()
