@@ -116,6 +116,8 @@ def read_tags(path):
         info["error"] = f"tag illeggibili ({type(e).__name__})"
     if not info["title"] or not info["artist"]:
         artist, title = from_filename(path)
+        # titolo e artista tutti e due dal nome «X - Y»: si possono invertire (Titolo - Artista)
+        info["names_from_file"] = bool(not info["title"] and not info["artist"] and artist)
         info["title"] = info["title"] or title
         info["artist"] = info["artist"] or artist
         info["from_filename"] = True

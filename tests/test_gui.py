@@ -947,3 +947,55 @@ def test_inverti_titolo_e_artista(tmp_path, monkeypatch):
         assert Memory.key(row.path) in mem.rows and mem.rows[Memory.key(row.path)]["title"] == "Get Lucky"
     finally:
         app.quit()
+
+
+def test_nome_file_titolo_artista(tmp_path, monkeypatch):
+    """Altro → «Nome dei file senza tag: Titolo - Artista»: i file senza tag si leggono nel verso
+    giusto; i brani con i tag e quelli invertiti a mano non si toccano."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    from test_tags import _wav
+    mutagen = pytest.importorskip("mutagen")
+    from mutagen.id3 import TIT2, TPE1
+    from mutagen.wave import WAVE
+    music = tmp_path / "musica"
+    music.mkdir()
+    _wav(music / "Get Lucky - Daft Punk.wav")
+    _wav(music / "All Right - Silvia Coleman.wav")
+    p = _wav(music / "Altro brano - Qualcuno.wav")
+    f = WAVE(str(p))
+    f.add_tags()
+    f.tags.add(TIT2(encoding=3, text="Titolo vero"))
+    f.tags.add(TPE1(encoding=3, text="Artista vero"))
+    f.save()
+    mem = Memory(str(tmp_path / "mem.json"))
+    mem.settings["nome_file"] = "ta"
+    root = _tk()
+    app = gui.App(root, memory=mem, client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        monkeypatch.setattr(gui.filedialog, "askdirectory", lambda **k: str(music))
+        app.add_folder()
+        _pump(root, lambda: not app.busy and len(app.rows) == 3)
+        by = {r.title: r for r in app.rows}
+        assert by["Get Lucky"].artist == "Daft Punk" and by["All Right"].artist == "Silvia Coleman"
+        assert by["Titolo vero"].artist == "Artista vero"                  # con i tag: com'è
+        app.search()
+        _pump(root, lambda: not app.busy)
+        assert by["Get Lucky"].composers
+        # invertito a mano: poi l'impostazione non lo tocca più
+        silvia = by["All Right"]
+        app.tree.selection_set(str(id(silvia)))
+        root.update()
+        app.swap_selected()
+        _pump(root, lambda: not app.busy)
+        assert (silvia.title, silvia.name_order) == ("Silvia Coleman", "mano")
+        app.v_order.set("at")
+        app.set_name_order()
+        lucky = [r for r in app.rows if r.path.endswith("Get Lucky - Daft Punk.wav")][0]
+        assert (lucky.title, lucky.artist) == ("Daft Punk", "Get Lucky") and not lucky.composers
+        assert silvia.title == "Silvia Coleman"                            # a mano: resta
+        assert "invertiti 1 brani" in app.v_status.get()
+        assert mem.settings["nome_file"] == "at"
+    finally:
+        app.quit()

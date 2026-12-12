@@ -71,6 +71,9 @@ class Row:
     discogs_release: str = ""
     mtime: float = 0.0
     size: int = 0
+    # titolo e artista presi dal nome «X - Y» del file: in che verso sono letti ora
+    # ("at" = Artista - Titolo, "ta" = Titolo - Artista, "mano" = invertiti a mano, "" = no)
+    name_order: str = "?"
 
     @property
     def authors(self):
@@ -114,6 +117,7 @@ def row_from_tags(info):
         r.source, r.confidence = "tag", 1.0
     if info.get("from_filename"):
         r.note = "titolo/artista presi dal nome del file"
+    r.name_order = "at" if info.get("names_from_file") else ""
     try:
         st = os.stat(r.path)
         r.mtime, r.size = st.st_mtime, st.st_size
