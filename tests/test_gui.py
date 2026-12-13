@@ -877,7 +877,7 @@ def test_musicbrainz_occupato_si_spegne(tmp_path, monkeypatch):
         assert len(warns) == 1 and "occupato" in warns[0][1] and "Ho spento MusicBrainz" in warns[0][1]
         assert not app.v_src["mb"].get()
         assert "MusicBrainz spento: occupato" in app.v_src_why.get()
-        assert app.btn_src.cget("text") == "⚠  Fonti (1 spenta)"
+        assert app.btn_src.cget("text") == "⚠ Fonti (1 spenta)"
         assert "spento: occupato" in app.src_menu.entrycget(1, "label")
         assert mem.settings["fonti_spente"] == ["mb"] and "occupato" in mem.settings["fonti_motivo"]["mb"]
         assert not lucky.searched and not other.searched          # da cercare quando si riaccende
