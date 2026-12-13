@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 
 from . import __version__
@@ -69,16 +70,57 @@ def check(fetch=None, local=__version__):
             "name": name, "page": data.get("html_url") or PAGE}
 
 
-def download(url, name, progress=None, opener=None):
+def _cleanup(folder, keep):
+    """Toglie gli installer e i pezzi vecchi rimasti nella cartella temporanea (se si può: un
+    file ancora aperto da Windows o dall'antivirus resta lì, non è un problema)."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for n in names:
+        if n.startswith("Bordero") and n != keep:
+            try:
+                os.remove(os.path.join(folder, n))
+            except OSError:
+                pass
+
+
+def _replace(src, dest, sleep):
+    """Rinomina src in dest. Su Windows un file appena scritto può restare bloccato qualche
+    istante (antivirus, Windows Defender): si riprova per qualche secondo. Se dest è ancora
+    bloccato si usa un altro nome libero accanto. Restituisce il nome usato."""
+    base, ext = os.path.splitext(dest)
+    for n in range(4):
+        target = dest if n == 0 else f"{base}_{n + 1}{ext}"
+        for _ in range(10):
+            try:
+                os.replace(src, target)
+                return target
+            except PermissionError:
+                sleep(0.5)
+    os.replace(src, target)          # ultimo tentativo: l'errore vero arriva a chi chiama
+    return target
+
+
+def download(url, name, progress=None, opener=None, version="", sleep=None):
     """Scarica il file (Mac: in Download, così l'app estratta è lì; Windows: nella cartella
-    temporanea). progress(scaricati, totale) viene chiamata durante lo scaricamento."""
-    folder = os.path.join(os.path.expanduser("~"), "Downloads") if sys.platform == "darwin" \
+    temporanea, con la versione nel nome così non si scontra con un installer vecchio ancora
+    bloccato). progress(scaricati, totale) viene chiamata durante lo scaricamento."""
+    sleep = sleep or time.sleep
+    mac = sys.platform == "darwin"
+    folder = os.path.join(os.path.expanduser("~"), "Downloads") if mac \
         else os.path.join(tempfile.gettempdir(), "Bordero_aggiornamento")
     os.makedirs(folder, exist_ok=True)
+    if version and not mac:
+        stem, ext = os.path.splitext(name)
+        name = f"{stem}_{version}{ext}"
     dest = os.path.join(folder, name)
+    if not mac:
+        _cleanup(folder, keep=name)
+    part = f"{dest}.{os.getpid()}.part"
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with (opener or urllib.request.urlopen)(req, timeout=60) as r, open(dest + ".part", "wb") as f:
+        with (opener or urllib.request.urlopen)(req, timeout=60) as r, open(part, "wb") as f:
             total = int(r.headers.get("Content-Length") or 0)
             done = 0
             while True:
@@ -89,9 +131,13 @@ def download(url, name, progress=None, opener=None):
                 done += len(chunk)
                 if progress:
                     progress(done, total)
-        os.replace(dest + ".part", dest)
+        dest = _replace(part, dest, sleep)
     except Exception as e:  # noqa: BLE001
         log(f"Aggiornamenti: scaricamento non riuscito: {e}")
+        try:
+            os.remove(part)
+        except OSError:
+            pass
         raise UpdateError(f"Scaricamento non riuscito ({e}).")
     return dest
 

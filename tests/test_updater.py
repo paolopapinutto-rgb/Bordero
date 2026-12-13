@@ -78,3 +78,46 @@ def test_scaricamento(tmp_path, monkeypatch):
                             opener=lambda req, timeout: _Resp(b"abcdef"))
     assert open(path, "rb").read() == b"abcdef" and got[-1] == (6, 6)
     assert not os.path.exists(path + ".part")
+
+
+def test_scaricamento_windows_file_bloccato(tmp_path, monkeypatch):
+    """Windows: «Accesso negato» sul file vecchio. Ora il file ha la versione nel nome, gli
+    installer vecchi si tolgono e, se Windows lo blocca un momento, si riprova."""
+    monkeypatch.setattr(updater.sys, "platform", "win32")
+    monkeypatch.setattr(updater.tempfile, "gettempdir", lambda: str(tmp_path))
+    folder = tmp_path / "Bordero_aggiornamento"
+    folder.mkdir()
+    (folder / "Bordero_Windows_Setup.exe").write_bytes(b"vecchio")
+    (folder / "Bordero_Windows_Setup.exe.part").write_bytes(b"pezzo")
+    real = os.replace
+    calls = []
+
+    def flaky(src, dst):
+        calls.append(dst)
+        if len(calls) <= 3:                       # bloccato per un attimo (antivirus)
+            raise PermissionError(5, "Accesso negato")
+        real(src, dst)
+    monkeypatch.setattr(updater.os, "replace", flaky)
+    waits = []
+    path = updater.download("https://example.org/f", "Bordero_Windows_Setup.exe",
+                            opener=lambda req, timeout: _Resp(b"abcdef"), version="0.5.0",
+                            sleep=waits.append)
+    assert os.path.basename(path) == "Bordero_Windows_Setup_0.5.0.exe"
+    assert open(path, "rb").read() == b"abcdef" and waits == [0.5] * 3
+    assert sorted(os.listdir(folder)) == ["Bordero_Windows_Setup_0.5.0.exe"]   # vecchi tolti
+
+
+def test_scaricamento_nome_sempre_bloccato(tmp_path, monkeypatch):
+    monkeypatch.setattr(updater.sys, "platform", "win32")
+    monkeypatch.setattr(updater.tempfile, "gettempdir", lambda: str(tmp_path))
+    real = os.replace
+
+    def locked(src, dst):
+        if dst.endswith("Setup_0.5.0.exe"):
+            raise PermissionError(5, "Accesso negato")
+        real(src, dst)
+    monkeypatch.setattr(updater.os, "replace", locked)
+    path = updater.download("https://example.org/f", "Bordero_Windows_Setup.exe",
+                            opener=lambda req, timeout: _Resp(b"abcdef"), version="0.5.0",
+                            sleep=lambda s: None)
+    assert os.path.basename(path) == "Bordero_Windows_Setup_0.5.0_2.exe"

@@ -1728,7 +1728,7 @@ class App:
                     self._post("progress", done, total)
             try:
                 path = updater.download(info["url"], info["name"], prog,
-                                        opener=self.update_opener)
+                                        opener=self.update_opener, version=info["version"])
             except updater.UpdateError as e:
                 self._post("warn", str(e) + "\n\nPuoi scaricarla a mano dalla pagina delle "
                            "versioni (si apre ora).")
