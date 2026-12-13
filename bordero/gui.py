@@ -166,13 +166,14 @@ class App:
         # i tre passi, in ordine: apri, cerca, salva; il resto sta nel menu «Altro»
         tb = ttk.Frame(r, padding=(8, 8, 8, 6))
         tb.pack(fill="x")
-        ttk.Button(tb, text="1   📁  Apri cartella", style="Accent.TButton",
-                   command=self.open_folder).pack(side="left")
+        first = ttk.Button(tb, text="1   📁  Apri cartella", style="Accent.TButton",
+                           command=self.open_folder)
+        first.pack(side="left")
         ttk.Button(tb, text="o  📄  CSV", command=self.open_csv).pack(side="left", padx=(4, 0))
         self.btn_search = ttk.Button(tb, text=self.SEARCH_TEXT, command=self._search_or_stop)
         self.btn_search.pack(side="left", padx=(8, 0))
         self.v_unchk = tk.BooleanVar(value=self.memory.settings.get("cerca_non_spuntati", False))
-        ttk.Checkbutton(tb, text="anche i non spuntati", variable=self.v_unchk).pack(side="left", padx=(6, 0))
+        ttk.Checkbutton(tb, text="+ non spuntati", variable=self.v_unchk).pack(side="left", padx=(6, 0))
         # «Fonti»: menu a tendina come «Altro», con le fonti di ricerca da accendere e spegnere
         self.btn_src = ttk.Menubutton(tb, text="Fonti")
         self.btn_src.pack(side="left", padx=(8, 0))
@@ -194,7 +195,8 @@ class App:
         self.v_order = tk.StringVar(value=self.memory.settings.get("nome_file", "at"))
         self.v_dg = tk.StringVar()
         more = ttk.Menubutton(tb, text="⋯  Altro")
-        more.pack(side="right")
+        more.pack(side="right", before=first)    # per primo: con la finestra stretta resta intero
+        self.btn_more = more
         m = tk.Menu(more, tearoff=False, bg=C["panel"], fg=C["fg"], activebackground=C["sel"],
                     activeforeground="#ffffff", selectcolor=C["fg"], disabledforeground=C["dim"],
                     font=F)
@@ -517,7 +519,7 @@ class App:
         if self._gemini is not None:
             self._gemini.no_web = False      # a ogni ricerca si riprova anche la ricerca web
         if rows is None:
-            # «Cerca autori»: solo i brani spuntati, a meno di «anche i non spuntati»
+            # «Cerca autori»: solo i brani spuntati, a meno di «+ non spuntati»
             rows = self.rows if self.v_unchk.get() else self.checked_rows()
         todo = [r for r in rows if self._needs(r, force)]
         if not any(v.get() for v in self.v_src.values()):

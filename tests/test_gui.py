@@ -884,6 +884,9 @@ def test_musicbrainz_occupato_si_spegne(tmp_path, monkeypatch):
         assert "verrà cercato" in lucky.note
         assert "MusicBrainz spento: 2 brani" in app.v_status.get()
         _shot(root, "fonti_spente.png")
+        root.update()
+        for b in (app.btn_more, app.btn_save, app.btn_src):     # a 1000 pixel nessuno schiacciato
+            assert b.winfo_width() >= b.winfo_reqwidth(), b.cget("text")
         assert client.patience == 4
         app.search()                                              # spento: niente da cercare
         assert not app.busy and "Niente da cercare" in app.v_status.get()
