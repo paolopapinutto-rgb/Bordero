@@ -1,9 +1,15 @@
-## Borderò 0.4.9
+## Borderò 0.5.0
 
-**Novità – pulsante «Fonti»** (accanto a «Cerca autori»): accendi e spegni Discogs, MusicBrainz, Genius e Gemini. Se una fonte si blocca (occupata, non risponde, token sbagliato, limite esaurito) **si spegne da sola**: un messaggio dice il motivo, la ricerca continua con le altre fonti e il pulsante diventa «⚠ Fonti (1 spenta)». Nel menu vedi il motivo e la riaccendi con un clic; i brani non cercati lì vengono cercati alla ricerca successiva. Anche MusicBrainz che non risponde («timed out») non ferma più la ricerca. «Usa Gemini…» è passato da Altro a Fonti.
+**File chiamati «Titolo - Artista»** (senza tag, per esempio WAV): prima titolo e artista venivano invertiti.
+- **Tasto destro → «⇄ Inverti titolo e artista»**, anche su più brani insieme: si correggono e vengono cercati subito.
+- **Altro → «Nome dei file senza tag: Artista - Titolo / Titolo - Artista»**: scegli come sono chiamati i tuoi file; vale anche per la lista aperta. Non tocca i brani con i tag né quelli invertiti a mano.
+- **Da solo:** se un brano letto dal nome del file non si trova, Borderò prova anche al contrario; se così lo trova, scambia titolo e artista (giallo, con la nota «erano invertiti nel nome del file», da controllare).
 
-*Nota per Windows:* se l'aggiornamento automatico dice «Accesso negato», scarica questa versione a mano (la correzione arriverà nella prossima versione).
+**Correzioni:**
+- **Aggiornamento automatico su Windows:** niente più «Accesso negato». Il file scaricato ha la versione nel nome, se Windows lo blocca un momento si riprova, e gli installer vecchi rimasti vengono tolti. (Per passare a questa versione, se l'aggiornamento automatico dà ancora errore, scaricala a mano una volta: dalle prossime funziona.)
+- **Barra dei pulsanti:** con la finestra stretta «⋯ Altro» non è più schiacciato; la finestra non si stringe più dei pulsanti. «anche i non spuntati» ora si chiama «+ non spuntati».
 
+**Dalla 0.4.9 – pulsante «Fonti»** (accanto a «Cerca autori»): accendi e spegni Discogs, MusicBrainz, Genius e Gemini. Se una fonte si blocca (occupata, non risponde, token sbagliato, limite esaurito) **si spegne da sola**: un messaggio dice il motivo, la ricerca continua con le altre fonti e il pulsante diventa «⚠ Fonti (1 spenta)». Nel menu vedi il motivo e la riaccendi con un clic; i brani non cercati lì vengono cercati alla ricerca successiva. Anche MusicBrainz che non risponde («timed out») non ferma più la ricerca. «Usa Gemini…» è passato da Altro a Fonti.
 **Dalla 0.4.8 – correzioni:**
 - **MusicBrainz occupato** («server busy», errore 503): prima la ricerca si fermava. Ora Borderò aspetta di più (quanto chiede MusicBrainz, fino a un minuto) e rallenta; se resta occupato, la ricerca continua con Discogs, Genius e Gemini, con un solo avviso. I brani saltati restano «MusicBrainz occupato: verrà riprovato» e alla prossima «Cerca autori» vengono ricercati.
 - **Gemini:** Google ha ritirato per le chiavi nuove i modelli 2.5 Flash (errore 404). Ora si usa per primo Gemini 3.5 Flash-Lite; i modelli ritirati si provano una volta sola e poi si saltano. Se la ricerca web di Gemini ha esaurito la quota gratuita, per il resto della ricerca si va subito senza (prima si riprovava a ogni brano). Registro degli errori molto più corto.
