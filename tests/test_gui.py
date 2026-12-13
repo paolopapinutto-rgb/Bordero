@@ -1122,3 +1122,33 @@ def test_aggiungi_copertina_ai_selezionati(tmp_path, monkeypatch):
         assert "Copertine aggiunte: 1 su 1" in app.v_status.get()
     finally:
         app.quit()
+
+
+def test_copertine_altro_chiede_se_piu_di_una(tmp_path, monkeypatch):
+    pytest.importorskip("mutagen")
+    pytest.importorskip("PIL")
+    from bordero import covers, gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    from test_tags import _wav
+    music = tmp_path / "musica"
+    music.mkdir()
+    a = str(_wav(music / "01 - Daft Punk - Get Lucky.wav"))
+    red, navy = _jpeg("red"), _jpeg("navy")
+    monkeypatch.setattr(covers, "fetch_image", lambda url, headers=None:
+                        red if "rel-ram" in url else navy if "rel-bootleg" in url else None)
+    monkeypatch.setattr(gui.messagebox, "askyesno", lambda *a, **k: True)
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    asked = []
+    app.choose_cover = lambda row, found, current, i, n: asked.append((len(found), current)) or 1
+    try:
+        monkeypatch.setattr(gui.filedialog, "askdirectory", lambda **k: str(music))
+        app.add_folder()
+        _pump(root, lambda: not app.busy and len(app.rows) == 1)
+        app.add_covers()
+        _pump(root, lambda: not app.busy)
+        assert asked == [(2, None)] and covers.read_cover(a) == navy
+    finally:
+        app.quit()

@@ -752,7 +752,9 @@ class App:
                 "ce l'hanno?\n\nGli altri formati e le copertine già presenti non vengono toccati. "
                 "Nei file cambiano solo i tag, "
                 "non il suono. Per trovarla il brano deve essere riconosciuto (MusicBrainz o "
-                "Discogs): se serve, prima lo cerco."):
+                "Discogs): se serve, prima lo cerco. Se ne trovo più di una, ti faccio "
+                "scegliere quale.\n\nPer sostituire una copertina che c'è già: tasto destro sul "
+                "brano → «Aggiungi copertina…»."):
             return
 
         self._covers_job(todo, replace=False)
