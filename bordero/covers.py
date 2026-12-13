@@ -47,6 +47,62 @@ def fetch_image(url, headers=None, timeout=20):
     return None
 
 
+def find_covers(row, mb_client=None, dg_client=None, fetch=None, limit=8):
+    """Tutte le copertine trovate per un brano (al massimo `limit`, senza doppioni):
+    ([{"data", "source"}...], motivo se non ne trova nessuna)."""
+    fetch = fetch or fetch_image
+    out, seen = [], set()
+
+    def add(data, source):
+        if data and data not in seen and len(out) < limit:
+            seen.add(data)
+            out.append({"data": data, "source": source})
+    if mb_client is not None and row.mb_recording:
+        rec = mb_client.get("recording/" + row.mb_recording, inc="releases") or {}
+        rels = rec.get("releases", []) or []
+        rels.sort(key=lambda r: (r.get("status") != "Official", r.get("date") or "9999"))
+        for rel in rels[:6]:
+            if len(out) >= limit:
+                break
+            add(fetch(CAA.format(rel["id"])), "Cover Art Archive")
+    if dg_client is not None and dg_client.token and row.discogs_release:
+        rel = dg_client.get(f"releases/{row.discogs_release}") or {}
+        imgs = rel.get("images", []) or []
+        imgs.sort(key=lambda i: i.get("type") != "primary")
+        for img in imgs[:4]:
+            if len(out) >= limit:
+                break
+            add(fetch(img.get("uri", ""), {"Authorization": "Discogs token=" + dg_client.token}),
+                "Discogs")
+    if out:
+        return out, ""
+    if not row.mb_recording and not row.discogs_release:
+        return [], "brano non riconosciuto: cerca prima gli autori"
+    return [], "nessuna copertina trovata"
+
+
+def read_cover(path):
+    """La copertina che il file ha già nei tag (bytes), oppure None."""
+    try:
+        import mutagen
+        f = mutagen.File(path)
+    except Exception:  # noqa: BLE001
+        return None
+    tags = getattr(f, "tags", None)
+    if not tags:
+        return None
+    for frame in (tags.getall("APIC") if hasattr(tags, "getall") else []):
+        if frame.data:
+            return frame.data
+    pics = getattr(f, "pictures", None) or []          # FLAC
+    if pics:
+        return pics[0].data
+    for k in ("covr",):                                 # M4A
+        if k in tags and tags[k]:
+            return bytes(tags[k][0])
+    return None
+
+
 def find_cover(row, mb_client=None, dg_client=None, fetch=None):
     """(immagine, fonte) per un brano, oppure (None, motivo)."""
     fetch = fetch or fetch_image
@@ -76,8 +132,9 @@ def has_cover(path):
     return read_tags(path).get("has_cover", False)
 
 
-def write_cover(path, data):
-    """Scrive la copertina nel file se non ne ha già una. → True se l'ha scritta."""
+def write_cover(path, data, replace=False):
+    """Scrive la copertina nel file se non ne ha già una (con replace=True sostituisce quella
+    che c'è). → True se l'ha scritta."""
     import mutagen
     from mutagen.id3 import APIC, ID3
     mime = _mime(data)
@@ -86,7 +143,7 @@ def write_cover(path, data):
     ext = path.lower().rsplit(".", 1)[-1]
     if "." + ext not in SUPPORTED:
         return False
-    if has_cover(path):
+    if has_cover(path) and not replace:
         return False
     f = mutagen.File(path)
     if f is None:
@@ -95,6 +152,8 @@ def write_cover(path, data):
     if kind in ("MP3", "WAVE", "AIFF"):
         if f.tags is None:
             f.add_tags()
+        if replace:
+            f.tags.delall("APIC")
         f.tags.add(APIC(encoding=3, mime=mime, type=3, desc="Cover", data=data))
         if kind == "MP3":
             f.save(v2_version=3)

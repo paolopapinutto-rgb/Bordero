@@ -1037,3 +1037,88 @@ def test_inversione_automatica(tmp_path, monkeypatch):
         assert app.tree.item(str(id(row)), "values")[1] == "Get Lucky"
     finally:
         app.quit()
+
+
+def _jpeg(color, size=(600, 600)):
+    import io
+    from PIL import Image
+    b = io.BytesIO()
+    Image.new("RGB", size, color).save(b, "JPEG")
+    return b.getvalue()
+
+
+def test_finestra_scegli_copertina(tmp_path):
+    pytest.importorskip("PIL")
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory, Row
+    from fake_mb import FakeFetch
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        found = [{"data": _jpeg("red"), "source": "Cover Art Archive"},
+                 {"data": _jpeg("navy", (500, 500)), "source": "Cover Art Archive"},
+                 {"data": _jpeg("orange", (1200, 1200)), "source": "Discogs"}]
+        row = Row(path="x.wav", title="Get Lucky", artist="Daft Punk")
+        w = app._cover_dialog(row, found, _jpeg("gray"), 1, 3)
+        root.update()
+        assert w._use.cget("text") == "Sostituisci con questa" and len(w._imgs) == 4
+        assert all(i is not None for i in w._imgs)                   # miniature vere (Pillow)
+        _shot(w, "scegli_copertina.png")
+        for b in (w._use, w._skip, w._stop):                         # pulsanti interi
+            assert b.winfo_width() >= b.winfo_reqwidth()
+        radios = [c for c in w.winfo_children()[0].winfo_children()[-1].winfo_children()
+                  if isinstance(c, gui.tk.Radiobutton)]
+        assert len(radios) == 3 and "1200×1200" in radios[2].cget("text")
+        radios[2].invoke()
+        w._use.invoke()
+        assert w._result["r"] == 2
+        w2 = app._cover_dialog(row, found, None, 0, 1)
+        assert w2._use.cget("text") == "Usa questa" and not hasattr(w2, "_stop")
+        w2._skip.invoke()
+        assert w2._result["r"] is None
+    finally:
+        app.quit()
+
+
+def test_aggiungi_copertina_ai_selezionati(tmp_path, monkeypatch):
+    """Tasto destro → «Aggiungi copertina…»: si sceglie tra quelle trovate e si sostituisce
+    quella che c'era."""
+    pytest.importorskip("mutagen")
+    pytest.importorskip("PIL")
+    from bordero import covers, gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    from test_tags import _wav
+    music = tmp_path / "musica"
+    music.mkdir()
+    a = str(_wav(music / "01 - Daft Punk - Get Lucky.wav"))
+    old, red, navy = _jpeg("gray"), _jpeg("red"), _jpeg("navy")
+    covers.write_cover(a, old)
+    monkeypatch.setattr(covers, "fetch_image", lambda url, headers=None:
+                        red if "rel-ram" in url else navy if "rel-bootleg" in url else None)
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    asked = []
+
+    def choose(row, found, current, i, n):
+        asked.append((row.title, [f["data"] for f in found], current, i, n))
+        return 1
+    app.choose_cover = choose
+    try:
+        monkeypatch.setattr(gui.filedialog, "askdirectory", lambda **k: str(music))
+        app.add_folder()
+        _pump(root, lambda: not app.busy and len(app.rows) == 1)
+        row = app.rows[0]
+        assert row.has_cover
+        app.tree.selection_set(str(id(row)))
+        root.update()
+        assert "Aggiungi copertina" in app.row_menu.entrycget(8, "label")
+        app.row_menu.invoke(8)
+        _pump(root, lambda: not app.busy)
+        assert asked == [("Get Lucky", [red, navy], old, 0, 1)]     # ufficiale prima, e l'attuale
+        assert covers.read_cover(a) == navy                         # sostituita con la scelta
+        assert "Copertine aggiunte: 1 su 1" in app.v_status.get()
+    finally:
+        app.quit()
