@@ -112,7 +112,7 @@ class App:
                      arrowcolor=C["dim"])
         st.map("TMenubutton", background=[("active", C["btn"])])
 
-    SEARCH_TEXT = "2   🔍  Cerca autori"
+    SEARCH_TEXT = "2  🔍 Cerca autori"
 
     # ------------------------------------------------------------------ fonti
     def _source_toggled(self, k):
@@ -136,7 +136,14 @@ class App:
             self.src_menu.entryconfigure(i, label=label)
         n = sum(not v.get() for v in self.v_src.values())
         self.btn_src.configure(text="Fonti" if not n else
-                               f"⚠  Fonti ({n} {'spenta' if n == 1 else 'spente'})")
+                               f"⚠ Fonti ({n} {'spenta' if n == 1 else 'spente'})")
+        self._fit_toolbar()
+
+    def _fit_toolbar(self):
+        """La finestra non si può stringere più dei pulsanti: nessuno resta tagliato."""
+        if hasattr(self, "tb"):
+            self.root.update_idletasks()
+            self.root.minsize(max(820, self.tb.winfo_reqwidth()), 560)
 
     def _save_sources(self):
         self.memory.settings["fonti_spente"] = [k for k in ("dg", "mb", "gn")
@@ -166,10 +173,11 @@ class App:
         # i tre passi, in ordine: apri, cerca, salva; il resto sta nel menu «Altro»
         tb = ttk.Frame(r, padding=(8, 8, 8, 6))
         tb.pack(fill="x")
-        first = ttk.Button(tb, text="1   📁  Apri cartella", style="Accent.TButton",
+        self.tb = tb
+        first = ttk.Button(tb, text="1  📁 Apri cartella", style="Accent.TButton",
                            command=self.open_folder)
         first.pack(side="left")
-        ttk.Button(tb, text="o  📄  CSV", command=self.open_csv).pack(side="left", padx=(4, 0))
+        ttk.Button(tb, text="o  📄 CSV", command=self.open_csv).pack(side="left", padx=(4, 0))
         self.btn_search = ttk.Button(tb, text=self.SEARCH_TEXT, command=self._search_or_stop)
         self.btn_search.pack(side="left", padx=(8, 0))
         self.v_unchk = tk.BooleanVar(value=self.memory.settings.get("cerca_non_spuntati", False))
@@ -187,7 +195,7 @@ class App:
         self.src_menu.add_command(label="Una fonte che si blocca si spegne da sola: qui vedi "
                                         "il motivo e la riaccendi", state="disabled")
         self.btn_src["menu"] = self.src_menu
-        self.btn_save = ttk.Button(tb, text="3   💾  Salva lista", command=self.save_list)
+        self.btn_save = ttk.Button(tb, text="3  💾 Salva lista", command=self.save_list)
         self.btn_save.pack(side="left", padx=(8, 0))
 
         self.v_sub = tk.BooleanVar(value=self.memory.settings.get("sottocartelle", True))
