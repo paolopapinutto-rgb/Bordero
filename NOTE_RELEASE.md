@@ -1,4 +1,12 @@
-## Borderò 0.5.0
+## Borderò 0.5.1
+
+**Copertine a scelta:**
+- **Tasto destro → «🖼 Aggiungi copertina…»** sui brani selezionati (uno o più): si apre la finestra **«Scegli la copertina»** con le miniature trovate su Cover Art Archive e Discogs (fino a 8, con fonte e dimensioni, per esempio «Discogs 1200×1200»). Clicca quella che vuoi (o doppio clic), oppure «Salta»; con più brani anche «Ferma».
+- Se il brano ha già una copertina la vedi a sinistra come «Attuale» e puoi **sostituirla** («Sostituisci con questa»).
+- **Altro → Copertine…** (tutta la lista, solo i brani senza copertina): se trova più di una copertina ti fa scegliere; se ne trova una sola la mette subito.
+- Come prima, le copertine si scrivono solo nei file WAV, AIFF e MP3; cambiano solo i tag, non il suono.
+
+**Dalla 0.5.0:**
 
 **File chiamati «Titolo - Artista»** (senza tag, per esempio WAV): prima titolo e artista venivano invertiti.
 - **Tasto destro → «⇄ Inverti titolo e artista»**, anche su più brani insieme: si correggono e vengono cercati subito.
