@@ -816,6 +816,7 @@ class App:
 
     def _set_busy_ui(self, busy):
         self.btn_search.configure(text=self.STOP_TEXT if busy else self.SEARCH_TEXT)
+        self._fit_toolbar()
         self.btn_save.state(["disabled" if busy else "!disabled"])
         for i in self._busy_items:
             self.menu.entryconfigure(i, state="disabled" if busy else "normal")
