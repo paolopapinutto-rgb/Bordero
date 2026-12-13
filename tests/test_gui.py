@@ -885,8 +885,13 @@ def test_musicbrainz_occupato_si_spegne(tmp_path, monkeypatch):
         assert "MusicBrainz spento: 2 brani" in app.v_status.get()
         _shot(root, "fonti_spente.png")
         root.update()
-        for b in (app.btn_more, app.btn_save, app.btn_src):     # a 1000 pixel nessuno schiacciato
+        minw = root.minsize()[0]                     # la finestra non si stringe più di così
+        assert minw >= app.tb.winfo_reqwidth()
+        root.geometry(f"{minw}x640")
+        root.update()
+        for b in (app.btn_more, app.btn_save, app.btn_src):     # e lì nessuno è schiacciato
             assert b.winfo_width() >= b.winfo_reqwidth(), b.cget("text")
+        _shot(root, "barra_minima.png")
         assert client.patience == 4
         app.search()                                              # spento: niente da cercare
         assert not app.busy and "Niente da cercare" in app.v_status.get()
