@@ -287,6 +287,7 @@ class App:
         self.row_menu.add_command(label="Togli dalla lista", command=self.remove_selected)
         self.row_menu.add_separator()
         self.row_menu.add_command(label="⇄  Inverti titolo e artista", command=self.swap_selected)
+        self.row_menu.add_command(label="🖼  Aggiungi copertina…", command=self.covers_selected)
         for seq in ("<Button-3>",) + (("<Button-2>", "<Control-Button-1>")
                                       if sys.platform == "darwin" else ()):
             self.tree.bind(seq, self._on_right_click)
@@ -754,8 +755,42 @@ class App:
                 "Discogs): se serve, prima lo cerco."):
             return
 
+        self._covers_job(todo, replace=False)
+
+    def covers_selected(self):
+        """Tasto destro → «Aggiungi copertina…» sui brani selezionati: si sceglie tra quelle
+        trovate; se il brano ne ha già una la si vede e la si può sostituire."""
+        if self.busy:
+            return
+        rows = [r for r in self._selected_rows() if not r.error]
+        ok = [r for r in rows if r.path.lower().endswith(covers.SUPPORTED)]
+        if not ok:
+            self.v_status.set("Le copertine si scrivono solo nei file WAV, AIFF e MP3 (non nei "
+                              "brani delle liste CSV).")
+            return
+        self._covers_job(ok, replace=True)
+
+    def _ask_main(self, fn):
+        """Dal thread della ricerca: fa fn() nel thread di Tk (una finestra) e ne aspetta la
+        risposta. «Ferma» mentre si aspetta → "stop"."""
+        box, ev = {}, threading.Event()
+
+        def run():
+            try:
+                box["r"] = fn()
+            finally:
+                ev.set()
+        self._post("call", run)
+        while not ev.wait(0.2):
+            if self.cancel.is_set():
+                return "stop"
+        return box.get("r")
+
+    def _covers_job(self, todo, replace):
+        """Cerca le copertine e le scrive. Se ne trova più di una (o il brano ne ha già una e
+        replace è vero) si apre la finestra di scelta."""
         def job():
-            added, missing = 0, []
+            added, missing, skipped = 0, [], 0
             self._post("progress", 0, len(todo))
             for i, row in enumerate(todo):
                 if self.cancel.is_set():
@@ -770,8 +805,19 @@ class App:
                         dg = discogs.lookup(self.dg, row.title, row.artist, row.duration)
                         row.searched_dg = True
                         row.discogs_release = dg["discogs_release"]
-                    data, why = covers.find_cover(row, self.client, self.dg)
-                    if data and covers.write_cover(row.path, data):
+                    found, why = covers.find_covers(row, self.client, self.dg)
+                    current = covers.read_cover(row.path) if replace else None
+                    choice = 0
+                    if found and (len(found) > 1 or current):
+                        choice = self._ask_main(lambda: self.choose_cover(
+                            row, found, current, i, len(todo)))
+                        if choice == "stop":
+                            break
+                    if not found:
+                        missing.append(row.title)
+                    elif choice is None:
+                        skipped += 1
+                    elif covers.write_cover(row.path, found[choice]["data"], replace=replace):
                         row.has_cover = True
                         added += 1
                         try:
@@ -779,10 +825,8 @@ class App:
                             row.mtime, row.size = st.st_mtime, st.st_size
                         except OSError:
                             pass
-                    elif data:
-                        row.has_cover = covers.has_cover(row.path)
                     else:
-                        missing.append(row.title)
+                        row.has_cover = covers.has_cover(row.path)
                 except musicbrainz.NetworkError as e:
                     self._post("status", str(e))
                     break
@@ -793,8 +837,90 @@ class App:
                 self._post("progress", i + 1, len(todo))
             self.client.save()
             return f"Copertine aggiunte: {added} su {len(todo)}" + \
-                (f" (non trovate: {len(missing)})" if missing else "")
+                (f" (non trovate: {len(missing)})" if missing else "") + \
+                (f" (saltate: {skipped})" if skipped else "")
         self._run(job, "Cerco le copertine…")
+
+    def _thumb(self, data, size=150):
+        """(miniatura per Tk, «larghezza×altezza») di un'immagine; (None, "") se non si può."""
+        try:
+            import io
+            from PIL import Image, ImageTk
+            im = Image.open(io.BytesIO(data))
+            dims = f"{im.width}×{im.height}"
+            im = im.convert("RGB")
+            im.thumbnail((size, size))
+            return ImageTk.PhotoImage(im, master=self.root), dims
+        except Exception:  # noqa: BLE001  senza Pillow: niente miniatura, solo il nome
+            return None, ""
+
+    def _cover_dialog(self, row, found, current, i, n):
+        """La finestra «Scegli la copertina» (senza aspettare: la usa choose_cover)."""
+        w = tk.Toplevel(self.root)
+        w.title("Scegli la copertina")
+        w.configure(bg=C["bg"])
+        w.transient(self.root)
+        f = ttk.Frame(w, padding=12)
+        f.pack(fill="both", expand=True)
+        result = {"r": None}
+        sel = tk.IntVar(value=0)
+
+        def use(*_):
+            result["r"] = sel.get()
+            w.destroy()
+
+        def stop():
+            result["r"] = "stop"
+            w.destroy()
+        bar = ttk.Frame(f)
+        bar.pack(side="bottom", fill="x", pady=(12, 0))
+        w._use = ttk.Button(bar, text="Sostituisci con questa" if current else "Usa questa",
+                            style="Accent.TButton", command=use)
+        w._use.pack(side="right")
+        w._skip = ttk.Button(bar, text="Salta", command=w.destroy)
+        w._skip.pack(side="right", padx=(0, 8))
+        if n > 1:
+            w._stop = ttk.Button(bar, text="Ferma", command=stop)
+            w._stop.pack(side="left")
+        head = f"{row.title} – {row.artist}" if row.artist else row.title
+        ttk.Label(f, text=head, font=(FAMILY, 12, "bold")).pack(anchor="w")
+        ttk.Label(f, text=(f"Brano {i + 1} di {n} · " if n > 1 else "") +
+                  f"{len(found)} copertine trovate: clicca quella che vuoi" +
+                  (" (a sinistra quella che ha ora)" if current else ""),
+                  style="Dim.TLabel").pack(anchor="w", pady=(2, 10))
+        grid = ttk.Frame(f)
+        grid.pack(fill="both", expand=True)
+        w._imgs = []
+        cells = ([("cur", current)] if current else []) + list(enumerate(found))
+        for pos, (k, item) in enumerate(cells):
+            cur = k == "cur"
+            img, dims = self._thumb(item if cur else item["data"])
+            w._imgs.append(img)
+            text = ("Attuale" if cur else item["source"]) + (f"\n{dims}" if dims else "")
+            opts = dict(image=img, compound="top") if img else dict(width=18, height=6)
+            if cur:
+                cell = tk.Label(grid, text=text, bg=C["panel"], fg=C["dim"], font=F, padx=6,
+                                pady=6, relief="flat", **opts)
+            else:
+                cell = tk.Radiobutton(grid, text=text, variable=sel, value=k, indicatoron=0,
+                                      bg=C["panel"], fg=C["fg"], selectcolor=C["sel"],
+                                      activebackground=C["sel"], font=F, padx=6, pady=6,
+                                      relief="flat", offrelief="flat", bd=3, **opts)
+                cell.bind("<Double-Button-1>", use)
+            cell.grid(row=pos // 4, column=pos % 4, padx=4, pady=4, sticky="n")
+        w.protocol("WM_DELETE_WINDOW", w.destroy)
+        w._result = result
+        return w
+
+    def choose_cover(self, row, found, current=None, i=0, n=1):
+        """Fa scegliere la copertina: indice in found, None («Salta») o "stop" («Ferma»)."""
+        w = self._cover_dialog(row, found, current, i, n)
+        try:
+            w.grab_set()
+        except tk.TclError:
+            pass
+        w.wait_window()
+        return w._result["r"]
 
     def research_selected(self):
         rows = self._selected_rows()
@@ -1048,6 +1174,7 @@ class App:
         self.row_menu.entryconfigure(2, state=busy)
         self.row_menu.entryconfigure(5, state=busy)
         self.row_menu.entryconfigure(7, state=busy)
+        self.row_menu.entryconfigure(8, state=busy)
         try:
             self.row_menu.tk_popup(e.x_root, e.y_root)
         finally:

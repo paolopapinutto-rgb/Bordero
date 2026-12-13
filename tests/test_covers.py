@@ -83,3 +83,33 @@ def test_write_cover_formats(tmp_path, ext, args, ok):
         assert abs(mutagen.File(out).info.length - 2.0) < 0.2      # il suono è rimasto
     else:
         assert open(out, "rb").read() == before and not covers.has_cover(out)
+
+
+def test_find_covers_piu_di_una():
+    """Tutte le copertine: Cover Art Archive (uscite diverse) e Discogs, senza doppioni."""
+    imgs = {"rel-ram": JPEG, "rel-single": JPEG + b"x"}
+
+    def fetch(url, headers=None):
+        for k, v in imgs.items():
+            if k in url:
+                return v
+        return PNG if url.endswith(".jpg") else None
+    c = musicbrainz.Client(None, fetch=FakeFetch(), interval=0)
+    dg = discogs.Client("tok", None, fetch=DgFetch(), interval=0)
+    found, why = covers.find_covers(Row(path="x.mp3", mb_recording="rec-lucky",
+                                        discogs_release="101"), c, dg, fetch)
+    datas = [f["data"] for f in found]
+    assert found and not why and len(datas) == len(set(datas))
+    assert found[0]["source"] == "Cover Art Archive" and found[-1]["source"] == "Discogs"
+    assert covers.find_covers(Row(path="x.mp3"), None, None, fetch)[0] == []
+
+
+def test_write_cover_sostituisce(tmp_path):
+    pytest.importorskip("mutagen")
+    from test_tags import _wav
+    p = str(_wav(tmp_path / "a.wav"))
+    assert covers.read_cover(p) is None
+    assert covers.write_cover(p, JPEG) is True and covers.read_cover(p) == JPEG
+    assert covers.write_cover(p, PNG) is False and covers.read_cover(p) == JPEG
+    assert covers.write_cover(p, PNG, replace=True) is True and covers.read_cover(p) == PNG
+    assert open(p, "rb").read().count(JPEG) == 0                     # la vecchia è tolta

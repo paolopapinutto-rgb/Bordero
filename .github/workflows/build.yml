@@ -68,7 +68,7 @@ jobs:
           V=$(python -c "import bordero; print(bordero.__version__)")
           echo "BO_VERSION=$V" >> "$GITHUB_ENV"
       - name: Crea Bordero.exe (cartella)
-        run: python -m PyInstaller --noconfirm --clean --windowed --name Bordero --collect-submodules mutagen --collect-data certifi bordero_app.py
+        run: python -m PyInstaller --noconfirm --clean --windowed --name Bordero --collect-submodules mutagen --collect-data certifi --hidden-import PIL._tkinter_finder bordero_app.py
       - name: Controllo HTTPS dell'app compilata
         shell: pwsh
         run: |
@@ -137,7 +137,7 @@ jobs:
         run: |
           python -m PyInstaller --noconfirm --clean --windowed --name Bordero \
             --osx-bundle-identifier it.audiolab.bordero --collect-submodules mutagen \
-            --collect-data certifi bordero_app.py
+            --collect-data certifi --hidden-import PIL._tkinter_finder bordero_app.py
       - name: Controllo HTTPS dell'app compilata
         run: |
           # senza variabili d'ambiente di Python, come quando l'app parte dal Finder
