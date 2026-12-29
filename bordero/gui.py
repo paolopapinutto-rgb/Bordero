@@ -12,6 +12,7 @@ import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
 from . import (APP_NAME, __version__, archive, covers, csvlist, discogs, export, gemini, genius,
+               playlists,
                musicbrainz, updater)
 from .store import Memory, Row, data_dir, row_from_tags
 from .tags import read_tags, scan
@@ -177,7 +178,7 @@ class App:
         first = ttk.Button(tb, text="1  📁 Apri cartella", style="Accent.TButton",
                            command=self.open_folder)
         first.pack(side="left")
-        ttk.Button(tb, text="o  📄 CSV", command=self.open_csv).pack(side="left", padx=(4, 0))
+        ttk.Button(tb, text="o  📄 Lista", command=self.open_csv).pack(side="left", padx=(4, 0))
         self.btn_search = ttk.Button(tb, text=self.SEARCH_TEXT, command=self._search_or_stop)
         self.btn_search.pack(side="left", padx=(8, 0))
         self.v_unchk = tk.BooleanVar(value=self.memory.settings.get("cerca_non_spuntati", False))
@@ -375,15 +376,18 @@ class App:
         self.load_folders([d])
 
     def open_csv(self):
-        """«o CSV»: la lista riparte da zero con i brani di un file CSV (per esempio la
-        cronologia di una serata esportata dal programma DJ)."""
+        """«o Lista»: la lista riparte da zero con i brani di un file CSV o di una playlist
+        (per esempio la cronologia di una serata del programma DJ)."""
         if self.busy:
             return
         start = self.last_csv_dir if self.last_csv_dir and os.path.isdir(self.last_csv_dir) \
             else (self.last_dir or os.path.expanduser("~"))
         path = filedialog.askopenfilename(
-            title="Scegli la lista dei brani (CSV)", initialdir=start,
-            filetypes=[("Liste di brani", "*.csv *.txt"), ("Tutti i file", "*.*")])
+            title="Scegli la lista dei brani (CSV, playlist, cronologia del programma DJ)",
+            initialdir=start,
+            filetypes=[("Liste e cronologie", " ".join("*" + e for e in playlists.LIST_EXT)),
+                       ("CSV", "*.csv *.txt"), ("Playlist e VirtualDJ", "*.m3u *.m3u8"),
+                       ("Tutti i file", "*.*")])
         if path:
             self.load_csv(path)
 
@@ -391,18 +395,21 @@ class App:
         if self.busy:
             return
         try:
-            rows = csvlist.read_csv(path)
+            rows = playlists.read_list(path)
         except csvlist.CsvError as e:
             messagebox.showerror(APP_NAME, f"{os.path.basename(path)}\n\n{e}")
             return
         self.last_csv_dir = os.path.dirname(path)
         self.clear()
-        self.v_folders.set("Lista CSV: " + path)
+        self.v_folders.set("Lista: " + path)
 
         def job():
             self._post("progress", 0, len(rows))
             for i, row in enumerate(rows):
-                known = self.memory.get(row.path)       # già visto (anche in un altro CSV)
+                if isinstance(row, str):             # il file del brano c'è: se ne leggono i tag
+                    p = row
+                    row = self.memory.get(p) or row_from_tags(read_tags(p))
+                known = self.memory.get(row.path)       # già visto (anche in un'altra lista)
                 if known is not None:
                     row = known
                 else:
@@ -411,7 +418,7 @@ class App:
                     self.memory.put(row)
                 self._post("add", row)
             self._post("progress", len(rows), len(rows))
-            return f"{len(rows)} brani letti dal CSV"
+            return f"{len(rows)} brani letti dalla lista"
         self._run(job, "Leggo la lista…")
 
     def add_folder(self):

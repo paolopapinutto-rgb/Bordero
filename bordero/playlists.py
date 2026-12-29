@@ -1,0 +1,115 @@
+"""Liste di brani da aprire con «o Lista»: CSV (vedi csvlist), playlist .m3u/.m3u8 (anche la
+cronologia di VirtualDJ, che è un .m3u) e, più avanti, le cronologie di altri programmi DJ.
+
+read_list(path) restituisce una lista di elementi, nell'ordine della serata:
+- una Row senza file audio (chiave «csv:titolo|artista», come per i CSV), quando il file del
+  brano non c'è su questo computer;
+- il percorso (str) del file audio, quando c'è: Borderò ne legge i tag come per le cartelle
+  (così funzionano anche copertine e tag)."""
+import html
+import os
+import re
+import urllib.parse
+
+from . import csvlist
+from .csvlist import CsvError, csv_key
+from .store import Row
+from .tags import AUDIO_EXT
+from .text import from_filename
+
+LIST_EXT = (".csv", ".txt", ".m3u", ".m3u8")
+_VDJ = re.compile(r"<(\w+)>(.*?)</\1>", re.S)
+
+
+def read_list(path):
+    """Gli elementi della lista (vedi sopra). Solleva CsvError se non si legge."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext in (".m3u", ".m3u8"):
+        return read_m3u(path)
+    return csvlist.read_csv(path)
+
+
+def _text(path):
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError as e:
+        raise CsvError(f"Non riesco ad aprire il file: {e}")
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16")
+    return csvlist._decode(raw)
+
+
+def _local(entry, base):
+    """Il percorso del file indicato da una riga della playlist (assoluto o relativo alla
+    cartella della playlist, anche come «file://...»)."""
+    if entry.lower().startswith("file:"):
+        p = urllib.parse.unquote(urllib.parse.urlparse(entry).path)
+        if re.match(r"^/[A-Za-z]:/", p):           # file:///C:/... su Windows
+            p = p[1:]
+        entry = p
+    if not os.path.isabs(entry) and not re.match(r"^[A-Za-z]:[\\/]", entry):
+        entry = os.path.join(base, entry)
+    return os.path.normpath(entry)
+
+
+def _row(title, artist, seen, out, duration=0.0):
+    title, artist = " ".join(title.split()), " ".join(artist.split())
+    if not title:
+        return
+    key = csv_key(title, artist)
+    if key in seen:                                 # lo stesso brano due volte: una riga sola
+        return
+    seen.add(key)
+    out.append(Row(path=key, title=title, artist=artist, duration=duration))
+
+
+def read_m3u(path):
+    """Playlist .m3u/.m3u8 (anche la cronologia di VirtualDJ con le righe #EXTVDJ)."""
+    text = _text(path)
+    base = os.path.dirname(os.path.abspath(path))
+    out, seen = [], set()
+    info = {}
+    for line in text.splitlines():
+        line = line.strip().lstrip("\ufeff")
+        if not line:
+            continue
+        if line.upper().startswith("#EXTINF:"):
+            head, _, name = line[8:].partition(",")
+            try:
+                info["duration"] = max(0.0, float(head.split()[0]))
+            except (ValueError, IndexError):
+                pass
+            if " - " in name:
+                info.setdefault("artist", name.split(" - ", 1)[0])
+                info.setdefault("title", name.split(" - ", 1)[1])
+            elif name.strip():
+                info.setdefault("title", name)
+            continue
+        if line.upper().startswith("#EXTVDJ:"):        # VirtualDJ: <artist>…</artist><title>…
+            tags = {k.lower(): html.unescape(v) for k, v in _VDJ.findall(line[8:])}
+            if tags.get("title"):
+                info["title"] = tags["title"] + (f" ({tags['remix']})" if tags.get("remix") else "")
+                info["artist"] = tags.get("artist", "")
+            try:
+                info["duration"] = float(tags.get("songlength", "") or info.get("duration", 0))
+            except ValueError:
+                pass
+            continue
+        if line.startswith("#"):
+            continue
+        local = _local(line, base)
+        if os.path.splitext(local)[1].lower() in AUDIO_EXT and os.path.isfile(local):
+            if local not in seen:
+                seen.add(local)
+                out.append(local)
+        else:
+            title, artist = info.get("title", ""), info.get("artist", "")
+            if not title:                           # niente informazioni: dal nome del file
+                name = re.split(r"[\\/]", line)[-1]
+                artist, title = from_filename(name)
+            _row(title, artist, seen, out, info.get("duration", 0.0))
+        info = {}
+    if not out:
+        raise CsvError("Nella playlist non ho trovato brani.")
+    return out

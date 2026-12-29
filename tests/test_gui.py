@@ -1152,3 +1152,35 @@ def test_copertine_altro_chiede_se_piu_di_una(tmp_path, monkeypatch):
         assert asked == [(2, None)] and covers.read_cover(a) == navy
     finally:
         app.quit()
+
+
+def test_apri_playlist_m3u(tmp_path, monkeypatch):
+    """«o Lista» con una playlist: i file che ci sono si leggono dai tag, gli altri dalla
+    playlist."""
+    pytest.importorskip("mutagen")
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    from test_tags import _wav
+    music = tmp_path / "musica"
+    music.mkdir()
+    _wav(music / "01 - Daft Punk - Get Lucky.wav")
+    p = music / "serata.m3u8"
+    p.write_text("#EXTM3U\n01 - Daft Punk - Get Lucky.wav\n"
+                 "#EXTINF:300,Robin S - Show Me Love\nC:\\altro pc\\show me love.mp3\n",
+                 encoding="utf-8")
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 2)
+        lucky, robin = app.rows
+        assert (lucky.title, lucky.artist) == ("Get Lucky", "Daft Punk")
+        assert lucky.path.endswith(".wav") and robin.path.startswith("csv:")
+        assert (robin.title, robin.artist) == ("Show Me Love", "Robin S")
+        assert "2 brani letti dalla lista" in app.v_status.get()
+        assert app.v_folders.get() == "Lista: " + str(p)
+    finally:
+        app.quit()
