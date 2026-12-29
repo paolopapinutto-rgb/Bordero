@@ -29,7 +29,7 @@ def test_m3u_file_presenti(tmp_path):
     (music / "a.mp3").write_bytes(b"x")
     (tmp_path / "b.flac").write_bytes(b"x")
     p = _w(music / "lista.m3u", "#EXTM3U\n#EXTINF:1,X - Y\na.mp3\n"
-           f"file://{(tmp_path / 'b.flac').as_posix()}\n../b.flac\n")
+           f"{(tmp_path / 'b.flac').as_uri()}\n../b.flac\n")
     out = playlists.read_list(p)
     assert out == [os.path.normpath(str(music / "a.mp3")), os.path.normpath(str(tmp_path / "b.flac"))]
 

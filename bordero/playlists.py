@@ -44,8 +44,11 @@ def _local(entry, base):
     """Il percorso del file indicato da una riga della playlist (assoluto o relativo alla
     cartella della playlist, anche come «file://...»)."""
     if entry.lower().startswith("file:"):
-        p = urllib.parse.unquote(urllib.parse.urlparse(entry).path)
-        if re.match(r"^/[A-Za-z]:/", p):           # file:///C:/... su Windows
+        u = urllib.parse.urlparse(entry)
+        p = urllib.parse.unquote(u.path)
+        if re.match(r"^[A-Za-z]:$", u.netloc):      # file://C:/... (scritto male, ma capita)
+            p = u.netloc + p
+        elif re.match(r"^/[A-Za-z]:/", p):         # file:///C:/... su Windows
             p = p[1:]
         entry = p
     if not os.path.isabs(entry) and not re.match(r"^[A-Za-z]:[\\/]", entry):
