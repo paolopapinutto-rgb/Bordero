@@ -1,4 +1,15 @@
-## Borderò 0.5.1
+## Borderò 0.5.2
+
+**Apri direttamente la cronologia della serata** – il pulsante «o CSV» ora si chiama **«o 📄 Lista»** e apre anche:
+- **Traktor**: il file .nml della serata (Documenti › Native Instruments › Traktor … › History). Entrano solo i brani suonati, non quelli ascoltati in cuffia, nell'ordine della serata.
+- **VirtualDJ**: il file .m3u della serata (Documenti › VirtualDJ › History), con artista, titolo, remix e durata.
+- **Rekordbox**: la cronologia esportata come testo (.txt) oppure il file .xml della collezione; se nell'xml ci sono più playlist si apre la finestra **«Scegli la playlist»** (propone l'ultima cronologia).
+- **Playlist .m3u / .m3u8** di qualunque programma. Serato, Engine DJ e gli altri: come prima, la cronologia esportata in CSV.
+- Se il file del brano c'è su questo computer, Borderò lo legge come con le cartelle (tag e copertine funzionano); se non c'è, usa titolo e artista scritti nella lista.
+
+**Aspetto Windows 98** – in «⋯ Altro → Aspetto» puoi scegliere tra **Scuro** (quello di sempre) e **Windows 98**: sfondo grigio, pulsanti e caselle in rilievo, intestazioni come in Esplora risorse, selezione blu scuro, liste bianche e niente emoji nei pulsanti. La scelta resta salvata e si vede alla prossima apertura di Borderò (la barra del titolo della finestra resta quella del sistema).
+
+**Dalla 0.5.1:**
 
 **Copertine a scelta:**
 - **Tasto destro → «🖼 Aggiungi copertina…»** sui brani selezionati (uno o più): si apre la finestra **«Scegli la copertina»** con le miniature trovate su Cover Art Archive e Discogs (fino a 8, con fonte e dimensioni, per esempio «Discogs 1200×1200»). Clicca quella che vuoi (o doppio clic), oppure «Salta»; con più brani anche «Ferma».
