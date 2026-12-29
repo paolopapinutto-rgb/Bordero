@@ -109,3 +109,54 @@ def test_nml_rotto(tmp_path):
         playlists.read_list(_w(tmp_path / "x.nml", "<NML><COLLECTION>"))
     with pytest.raises(CsvError):
         playlists.read_list(_w(tmp_path / "y.nml", "<ALTRO/>"))
+
+
+def test_rekordbox_txt_utf16(tmp_path):
+    p = tmp_path / "serata.txt"
+    p.write_bytes(("#\tArtwork\tTrack Title\tArtist\tAlbum\tGenre\tBPM\tRating\tTime\tKey\tDate Added\n"
+                   "1\t\tGet Lucky\tDaft Punk\tRAM\tDisco\t116.00\t\t04:08\t6A\t2026-12-01\n"
+                   "2\t\tDésenchantée\tMylène Farmer\t\tPop\t118.00\t\t05:18\t1A\t2026-12-01\n"
+                   ).encode("utf-16"))
+    rows = playlists.read_list(str(p))
+    assert [(r.title, r.artist) for r in rows] == [("Get Lucky", "Daft Punk"),
+                                                    ("Désenchantée", "Mylène Farmer")]
+
+
+RB = """<?xml version="1.0" encoding="UTF-8"?>
+<DJ_PLAYLISTS Version="1.0.0"><PRODUCT Name="rekordbox" Version="7.0.0"/>
+<COLLECTION Entries="3">
+<TRACK TrackID="1" Name="Get Lucky" Artist="Daft Punk" TotalTime="248" Location="file://localhost/Z:/Musica/lucky.mp3"/>
+<TRACK TrackID="2" Name="Show Me Love" Artist="Robin S" TotalTime="256" Location="file://localhost/Z:/Musica/robin.mp3"/>
+<TRACK TrackID="3" Name="" Artist="" Location="file://localhost/Z:/Musica/Faithless%20-%20We%20Come%201.wav"/>
+</COLLECTION>
+<PLAYLISTS><NODE Type="0" Name="ROOT" Count="2">
+<NODE Name="Sabato" Type="1" KeyType="0" Entries="2"><TRACK Key="2"/><TRACK Key="1"/></NODE>
+<NODE Type="0" Name="Cartella" Count="1"><NODE Name="Vuota" Type="1" Entries="0"/>
+<NODE Name="Domenica" Type="1" Entries="2"><TRACK Key="3"/><TRACK Key="1"/></NODE></NODE>
+</NODE></PLAYLISTS></DJ_PLAYLISTS>
+"""
+
+
+def test_rekordbox_xml(tmp_path):
+    p = _w(tmp_path / "rekordbox.xml", RB)
+    with pytest.raises(playlists.ChoosePlaylist) as e:
+        playlists.read_list(p)
+    assert e.value.names == [("Sabato", 2), ("Cartella / Domenica", 2)]
+    assert playlists.rekordbox_playlists(p) == e.value.names
+    rows = playlists.read_rekordbox(p, "Cartella / Domenica")
+    assert [(r.title, r.artist) for r in rows] == [("We Come 1", "Faithless"), ("Get Lucky", "Daft Punk")]
+    one = _w(tmp_path / "una.xml", RB.replace('<NODE Name="Domenica" Type="1" Entries="2"><TRACK Key="3"/><TRACK Key="1"/></NODE>', ""))
+    assert [r.title for r in playlists.read_list(one)] == ["Show Me Love", "Get Lucky"]
+    with pytest.raises(CsvError):
+        playlists.read_rekordbox(p, "Non c'è")
+    with pytest.raises(CsvError):
+        playlists.read_list(_w(tmp_path / "altro.xml", "<rss/>"))
+
+
+def test_rekordbox_file_presente(tmp_path):
+    music = tmp_path / "Musica"
+    music.mkdir()
+    (music / "lucky.mp3").write_bytes(b"x")
+    p = _w(tmp_path / "r.xml", RB.replace("file://localhost/Z:/Musica/lucky.mp3",
+                                          (music / "lucky.mp3").as_uri()))
+    assert playlists.read_rekordbox(p, "Sabato")[1] == os.path.normpath(str(music / "lucky.mp3"))

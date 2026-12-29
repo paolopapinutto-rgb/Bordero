@@ -1,5 +1,6 @@
 """Liste di brani da aprire con «o Lista»: CSV (vedi csvlist), playlist .m3u/.m3u8 (anche la
-cronologia di VirtualDJ, che è un .m3u) e la cronologia di Traktor (.nml).
+cronologia di VirtualDJ, che è un .m3u), la cronologia di Traktor (.nml) e la collezione
+esportata da Rekordbox (.xml, si sceglie la playlist). Il .txt di Rekordbox lo legge csvlist.
 
 read_list(path) restituisce una lista di elementi, nell'ordine della serata:
 - una Row senza file audio (chiave «csv:titolo|artista», come per i CSV), quando il file del
@@ -18,7 +19,15 @@ from .store import Row
 from .tags import AUDIO_EXT
 from .text import from_filename
 
-LIST_EXT = (".csv", ".txt", ".m3u", ".m3u8", ".nml")
+LIST_EXT = (".csv", ".txt", ".m3u", ".m3u8", ".nml", ".xml")
+
+
+class ChoosePlaylist(CsvError):
+    """Il file ha più playlist: names è l'elenco [(nome, brani)] tra cui scegliere."""
+
+    def __init__(self, names):
+        super().__init__("Scegli la playlist")
+        self.names = names
 _VDJ = re.compile(r"<(\w+)>(.*?)</\1>", re.S)
 
 
@@ -29,6 +38,8 @@ def read_list(path):
         return read_m3u(path)
     if ext == ".nml":
         return read_nml(path)
+    if ext == ".xml":
+        return read_rekordbox(path)
     return csvlist.read_csv(path)
 
 
@@ -185,4 +196,75 @@ def read_nml(path):
         _row(title, artist, seen, out, t["duration"])
     if not out:
         raise CsvError("Nel file di Traktor non ho trovato brani suonati.")
+    return out
+
+
+def _rekordbox(path):
+    try:
+        root = ET.parse(path).getroot()
+    except (OSError, ET.ParseError) as e:
+        raise CsvError(f"Non riesco a leggere il file di Rekordbox: {e}")
+    if root.tag != "DJ_PLAYLISTS":
+        raise CsvError("Non sembra un file di Rekordbox (File → Esporta la collezione in "
+                       "formato xml).")
+    lists = []
+
+    def walk(node, prefix):
+        for n in node.findall("NODE"):
+            name = n.get("Name", "")
+            if n.get("Type") == "1":                          # playlist
+                keys = [t.get("Key", "") for t in n.findall("TRACK")]
+                if keys:
+                    lists.append((prefix + name, keys))
+            else:                                             # cartella
+                walk(n, prefix + (name + " / " if name and name != "ROOT" else ""))
+    pl = root.find("PLAYLISTS")
+    if pl is not None:
+        walk(pl, "")
+    return root, lists
+
+
+def rekordbox_playlists(path):
+    """[(nome, numero di brani)] delle playlist nel file .xml di Rekordbox."""
+    return [(n, len(k)) for n, k in _rekordbox(path)[1]]
+
+
+def read_rekordbox(path, playlist=None):
+    """I brani di una playlist (o della cronologia) del file .xml di Rekordbox. Se ce n'è più
+    di una e non si dice quale → ChoosePlaylist; se non ce n'è nessuna, tutta la collezione."""
+    root, lists = _rekordbox(path)
+    tracks = {t.get("TrackID", ""): t for t in root.iterfind("COLLECTION/TRACK")}
+    if playlist is not None:
+        keys = next((k for n, k in lists if n == playlist), None)
+        if keys is None:
+            raise CsvError(f"Nel file non c'è la playlist «{playlist}».")
+    elif len(lists) == 1:
+        keys = lists[0][1]
+    elif lists:
+        raise ChoosePlaylist([(n, len(k)) for n, k in lists])
+    else:
+        keys = list(tracks)
+    out, seen = [], set()
+    base = os.path.dirname(os.path.abspath(path))
+    for k in keys:
+        t = tracks.get(k)
+        if t is None:
+            continue
+        loc = t.get("Location", "")
+        local = _local(loc, base) if loc else ""
+        if local and os.path.splitext(local)[1].lower() in AUDIO_EXT and os.path.isfile(local):
+            if local not in seen:
+                seen.add(local)
+                out.append(local)
+            continue
+        try:
+            dur = float(t.get("TotalTime") or 0)
+        except ValueError:
+            dur = 0.0
+        title, artist = t.get("Name", ""), t.get("Artist", "")
+        if not title and loc:
+            artist, title = from_filename(urllib.parse.unquote(loc.rsplit("/", 1)[-1]))
+        _row(title, artist, seen, out, dur)
+    if not out:
+        raise CsvError("Nel file di Rekordbox non ho trovato brani.")
     return out

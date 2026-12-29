@@ -1184,3 +1184,34 @@ def test_apri_playlist_m3u(tmp_path, monkeypatch):
         assert app.v_folders.get() == "Lista: " + str(p)
     finally:
         app.quit()
+
+
+def test_apri_rekordbox_xml_sceglie_playlist(tmp_path, monkeypatch):
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    from test_playlists import RB
+    p = tmp_path / "rekordbox.xml"
+    p.write_text(RB, encoding="utf-8")
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    seen = {}
+
+    def click():
+        w = app._playlist_win
+        root.update()
+        seen["items"] = w._lb.get(0, "end")
+        _shot(w, "scegli_playlist.png")
+        w._lb.selection_clear(0, "end")
+        w._lb.selection_set(1)
+        w._ok.invoke()
+    try:
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        root.after(300, click)
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 2)
+        assert seen["items"] == ("Sabato   (2 brani)", "Cartella / Domenica   (2 brani)")
+        assert [r.title for r in app.rows] == ["We Come 1", "Get Lucky"]
+    finally:
+        app.quit()

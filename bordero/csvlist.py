@@ -45,6 +45,13 @@ def is_csv_row(row):
 
 
 def _decode(raw):
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):       # UTF-16 (per esempio Rekordbox, .txt)
+        return raw.decode("utf-16")
+    if len(raw) > 3 and raw[1:4:2] == b"\x00\x00" and raw[0] and raw[2]:   # UTF-16 senza BOM
+        try:
+            return raw.decode("utf-16-le")
+        except UnicodeDecodeError:
+            pass
     for enc in ("utf-8-sig", "cp1252"):
         try:
             return raw.decode(enc)

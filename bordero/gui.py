@@ -387,7 +387,7 @@ class App:
             initialdir=start,
             filetypes=[("Liste e cronologie", " ".join("*" + e for e in playlists.LIST_EXT)),
                        ("CSV", "*.csv *.txt"), ("Playlist e VirtualDJ", "*.m3u *.m3u8"),
-                       ("Cronologia di Traktor", "*.nml"),
+                       ("Cronologia di Traktor", "*.nml"), ("Rekordbox (xml o txt)", "*.xml *.txt"),
                        ("Tutti i file", "*.*")])
         if path:
             self.load_csv(path)
@@ -396,7 +396,13 @@ class App:
         if self.busy:
             return
         try:
-            rows = playlists.read_list(path)
+            try:
+                rows = playlists.read_list(path)
+            except playlists.ChoosePlaylist as c:         # Rekordbox: più playlist
+                name = self.choose_playlist(path, c.names)
+                if not name:
+                    return
+                rows = playlists.read_rekordbox(path, name)
         except csvlist.CsvError as e:
             messagebox.showerror(APP_NAME, f"{os.path.basename(path)}\n\n{e}")
             return
@@ -421,6 +427,47 @@ class App:
             self._post("progress", len(rows), len(rows))
             return f"{len(rows)} brani letti dalla lista"
         self._run(job, "Leggo la lista…")
+
+    def choose_playlist(self, path, names):
+        """Finestra per scegliere una playlist del file di Rekordbox. → nome o None."""
+        w = tk.Toplevel(self.root)
+        w.title("Scegli la playlist")
+        w.configure(bg=C["bg"])
+        w.transient(self.root)
+        f = ttk.Frame(w, padding=12)
+        f.pack(fill="both", expand=True)
+        result = {"r": None}
+        bar = ttk.Frame(f)
+        bar.pack(side="bottom", fill="x", pady=(10, 0))
+        ttk.Label(f, text=os.path.basename(path), font=(FAMILY, 12, "bold")).pack(anchor="w")
+        ttk.Label(f, text="Nel file ci sono più playlist: scegli quella della serata.",
+                  style="Dim.TLabel").pack(anchor="w", pady=(2, 8))
+        lb = tk.Listbox(f, height=min(15, len(names)), width=60, bg=C["panel"], fg=C["fg"],
+                        selectbackground=C["sel"], selectforeground="#ffffff",
+                        highlightthickness=0, relief="flat", font=F, activestyle="none")
+        for n, count in names:
+            lb.insert("end", f"{n}   ({count} brani)")
+        lb.pack(fill="both", expand=True)
+        hist = [i for i, (n, _) in enumerate(names) if "histor" in n.lower() or "cronolog" in n.lower()]
+        lb.selection_set(hist[-1] if hist else 0)          # l'ultima cronologia, se c'è
+        lb.see(lb.curselection()[0])
+
+        def ok(*_):
+            if lb.curselection():
+                result["r"] = names[lb.curselection()[0]][0]
+            w.destroy()
+        lb.bind("<Double-Button-1>", ok)
+        w._ok = ttk.Button(bar, text="Apri", style="Accent.TButton", command=ok)
+        w._ok.pack(side="right")
+        ttk.Button(bar, text="Annulla", command=w.destroy).pack(side="right", padx=(0, 8))
+        w._lb = lb
+        self._playlist_win = w
+        try:
+            w.grab_set()
+        except tk.TclError:
+            pass
+        w.wait_window()
+        return result["r"]
 
     def add_folder(self):
         """Dal menu «Altro»: aggiunge i brani di un'altra cartella a quelli già in lista."""
