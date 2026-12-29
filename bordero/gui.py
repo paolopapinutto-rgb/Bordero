@@ -6,7 +6,9 @@ import subprocess
 import sys
 import threading
 import time
+import re
 import tkinter as tk
+import tkinter.font as tkfont
 import urllib.parse
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
@@ -23,13 +25,43 @@ from .text import DEFAULT_FILTER_WORDS, filter_title, fmt_duration, join_names, 
 SIAE_URL = "https://servizionline.siae.it/it/archivioOpere"
 MB_URL = "https://musicbrainz.org/recording/"
 
-C = dict(bg="#1e2128", panel="#272b33", field="#2f343e", fg="#e6e6e6", dim="#9aa3b2",
-         accent="#ff8c42", sel="#3d6fd6", green="#3ddc97", yellow="#ffd166", red="#ff5c5c",
-         btn="#353b46", btn_hi="#434a57")
-FAMILY = "Segoe UI" if sys.platform.startswith("win") else ("Helvetica Neue" if sys.platform == "darwin"
-                                                           else "DejaVu Sans")
+# due aspetti: «scuro» (quello di sempre) e «win98» (grigio, pulsanti in rilievo, come Windows
+# 98). Si sceglie da Altro → Aspetto; C, FAMILY, F e F_BOLD vengono impostati all'avvio.
+DARK = dict(bg="#1e2128", panel="#272b33", field="#2f343e", fg="#e6e6e6", dim="#9aa3b2",
+            accent="#ff8c42", accent_hi="#ffa565", accent_fg="#1a1a1a", sel="#3d6fd6",
+            green="#3ddc97", yellow="#ffd166", red="#ff5c5c", btn="#353b46", btn_hi="#434a57",
+            link="#8fb3ff", current="#4a3a22", list_bg="#272b33", pick="#3d6fd6")
+WIN98 = dict(bg="#c0c0c0", panel="#c0c0c0", field="#ffffff", fg="#000000", dim="#808080",
+             accent="#c0c0c0", accent_hi="#d4d0c8", accent_fg="#000000", sel="#000080",
+             green="#007a00", yellow="#8a6a00", red="#c00000", btn="#c0c0c0", btn_hi="#d4d0c8",
+             link="#0000ff", current="#ffffcc", list_bg="#ffffff", pick="#a6caf0")
+THEMES = {"scuro": DARK, "win98": WIN98}
+C = dict(DARK)
+_DARK_FAMILY = "Segoe UI" if sys.platform.startswith("win") else (
+    "Helvetica Neue" if sys.platform == "darwin" else "DejaVu Sans")
+FAMILY = _DARK_FAMILY
 F = (FAMILY, 10)
 F_BOLD = (FAMILY, 10, "bold")
+_EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\uFE0F]")
+
+
+def _apply_theme(root, name):
+    """Imposta colori e caratteri dell'aspetto scelto (prima di costruire la finestra)."""
+    global FAMILY, F, F_BOLD
+    C.clear()
+    C.update(THEMES.get(name, DARK))
+    if name == "win98":
+        try:
+            have = set(tkfont.families(root))
+        except tk.TclError:
+            have = set()
+        FAMILY = next((f for f in ("Microsoft Sans Serif", "MS Sans Serif", "Tahoma", "Arial",
+                                   "Helvetica", "DejaVu Sans") if f in have), _DARK_FAMILY)
+        size = 9 if sys.platform.startswith("win") else 11 if sys.platform == "darwin" else 9
+    else:
+        FAMILY, size = _DARK_FAMILY, 10
+    F = (FAMILY, size)
+    F_BOLD = (FAMILY, size, "bold")
 
 
 SOURCE_NAMES = {"dg": "Discogs", "mb": "MusicBrainz", "gn": "Genius", "ai": "Gemini"}
@@ -47,9 +79,14 @@ class App:
         auto_update = memory is None if auto_update is None else auto_update
         self.root = root
         root.title(f"{APP_NAME} {__version__} – Autori dei brani")
+        self.memory = memory or Memory()
+        self.theme = self.memory.settings.get("aspetto", "scuro")
+        _apply_theme(root, self.theme)
+        if self.theme == "win98":               # niente emoji nei pulsanti, come nel 1998
+            self.SEARCH_TEXT = self._t(App.SEARCH_TEXT)
+            self.STOP_TEXT = self._t(App.STOP_TEXT)
         root.configure(bg=C["bg"])
         root.minsize(820, 560)
-        self.memory = memory or Memory()
         self.client = client or musicbrainz.Client(os.path.join(data_dir(), "musicbrainz_cache.json"))
         self.dg_fetch = None              # per i test: risposte finte di Discogs
         self.genius_fetch = None          # per i test: risposte finte di Genius
@@ -82,8 +119,17 @@ class App:
             root.after(2500, lambda: self.check_updates(manual=False))
 
     # ------------------------------------------------------------------ aspetto
+    def _t(self, text):
+        """Il testo di un pulsante: nell'aspetto Windows 98 senza emoji."""
+        if self.theme != "win98":
+            return text
+        return " ".join(_EMOJI.sub("", text).replace("■", "").split())
+
     def _style(self):
         st = ttk.Style(self.root)
+        if self.theme == "win98":
+            self._style_win98(st)
+            return
         st.theme_use("clam")
         st.configure(".", background=C["bg"], foreground=C["fg"], font=F, fieldbackground=C["field"])
         st.configure("TFrame", background=C["bg"])
@@ -96,8 +142,8 @@ class App:
                      borderwidth=1, width=-6)
         st.map("TButton", background=[("active", C["btn_hi"]), ("disabled", C["panel"])],
                foreground=[("disabled", C["dim"])])
-        st.configure("Accent.TButton", background=C["accent"], foreground="#1a1a1a", font=F_BOLD)
-        st.map("Accent.TButton", background=[("active", "#ffa565"), ("disabled", C["panel"])])
+        st.configure("Accent.TButton", background=C["accent"], foreground=C["accent_fg"], font=F_BOLD)
+        st.map("Accent.TButton", background=[("active", C["accent_hi"]), ("disabled", C["panel"])])
         st.configure("TCheckbutton", background=C["bg"], foreground=C["fg"])
         st.map("TCheckbutton", background=[("active", C["bg"])])
         st.configure("TEntry", fieldbackground=C["field"], foreground=C["fg"], insertcolor=C["fg"])
@@ -107,11 +153,55 @@ class App:
                      relief="flat")
         st.map("Treeview", background=[("selected", C["sel"])], foreground=[("selected", "#ffffff")])
         st.configure("TProgressbar", background=C["accent"], troughcolor=C["panel"])
-        st.configure("Link.TLabel", background=C["panel"], foreground="#8fb3ff",
+        st.configure("Link.TLabel", background=C["panel"], foreground=C["link"],
                      font=(FAMILY, 9, "underline"))
         st.configure("TMenubutton", background=C["bg"], foreground=C["fg"], padding=(10, 5),
                      arrowcolor=C["dim"])
         st.map("TMenubutton", background=[("active", C["btn"])])
+
+    def _style_win98(self, st):
+        """Aspetto Windows 98: grigio, bordi in rilievo (bianco in alto a sinistra, grigio scuro
+        in basso a destra), selezione blu scuro, liste bianche."""
+        st.theme_use("classic")
+        g, white, dark = C["bg"], "#ffffff", "#808080"
+        st.configure(".", background=g, foreground="#000000", font=F, fieldbackground=white,
+                     lightcolor=white, darkcolor=dark, bordercolor="#000000",
+                     selectbackground=C["sel"], selectforeground=white, highlightthickness=0)
+        st.configure("TFrame", background=g)
+        st.configure("Panel.TFrame", background=g)
+        st.configure("TLabel", background=g, foreground="#000000")
+        st.configure("Panel.TLabel", background=g)
+        st.configure("Dim.TLabel", background=g, foreground="#404040")
+        st.configure("PDim.TLabel", background=g, foreground="#404040")
+        st.configure("TButton", background=g, foreground="#000000", padding=(8, 3),
+                     relief="raised", borderwidth=2, width=-6, shiftrelief=1)
+        st.map("TButton", relief=[("pressed", "sunken")], foreground=[("disabled", dark)],
+               background=[("active", g)])
+        st.configure("Accent.TButton", font=F_BOLD, borderwidth=3)
+        st.map("Accent.TButton", relief=[("pressed", "sunken")], background=[("active", g)])
+        st.configure("TCheckbutton", background=g, foreground="#000000", indicatorrelief="sunken",
+                     indicatorbackground=white, indicatordiameter=12)
+        st.map("TCheckbutton", background=[("active", g)],
+               indicatorbackground=[("pressed", g), ("selected", white)])
+        st.configure("TEntry", fieldbackground=white, foreground="#000000", relief="sunken",
+                     borderwidth=2, insertcolor="#000000")
+        st.configure("Treeview", background=white, fieldbackground=white, foreground="#000000",
+                     rowheight=22, borderwidth=2, relief="sunken")
+        st.configure("Treeview.Heading", background=g, foreground="#000000", font=F,
+                     relief="raised", borderwidth=2)
+        st.map("Treeview", background=[("selected", C["sel"])], foreground=[("selected", white)])
+        st.configure("TProgressbar", background=C["sel"], troughcolor=white, borderwidth=2,
+                     relief="sunken")
+        st.configure("Link.TLabel", background=g, foreground=C["link"], font=(FAMILY, 9, "underline"))
+        st.configure("TMenubutton", background=g, foreground="#000000", padding=(8, 3),
+                     relief="raised", borderwidth=2)
+        st.map("TMenubutton", relief=[("pressed", "sunken")], background=[("active", g)])
+        st.configure("TScrollbar", background=g, troughcolor="#e0e0e0", relief="raised",
+                     borderwidth=2, arrowcolor="#000000")
+        st.configure("TNotebook", background=g)
+        st.configure("TNotebook.Tab", background=g, padding=(8, 2))
+        st.configure("TLabelframe", background=g, relief="groove", borderwidth=2)
+        st.configure("TLabelframe.Label", background=g, foreground="#000000")
 
     SEARCH_TEXT = "2  🔍 Cerca autori"
 
@@ -175,10 +265,10 @@ class App:
         tb = ttk.Frame(r, padding=(8, 8, 8, 6))
         tb.pack(fill="x")
         self.tb = tb
-        first = ttk.Button(tb, text="1  📁 Apri cartella", style="Accent.TButton",
+        first = ttk.Button(tb, text=self._t("1  📁 Apri cartella"), style="Accent.TButton",
                            command=self.open_folder)
         first.pack(side="left")
-        ttk.Button(tb, text="o  📄 Lista", command=self.open_csv).pack(side="left", padx=(4, 0))
+        ttk.Button(tb, text=self._t("o  📄 Lista"), command=self.open_csv).pack(side="left", padx=(4, 0))
         self.btn_search = ttk.Button(tb, text=self.SEARCH_TEXT, command=self._search_or_stop)
         self.btn_search.pack(side="left", padx=(8, 0))
         self.v_unchk = tk.BooleanVar(value=self.memory.settings.get("cerca_non_spuntati", False))
@@ -196,14 +286,14 @@ class App:
         self.src_menu.add_command(label="Una fonte che si blocca si spegne da sola: qui vedi "
                                         "il motivo e la riaccendi", state="disabled")
         self.btn_src["menu"] = self.src_menu
-        self.btn_save = ttk.Button(tb, text="3  💾 Salva lista", command=self.save_list)
+        self.btn_save = ttk.Button(tb, text=self._t("3  💾 Salva lista"), command=self.save_list)
         self.btn_save.pack(side="left", padx=(8, 0))
 
         self.v_sub = tk.BooleanVar(value=self.memory.settings.get("sottocartelle", True))
         self.v_all = tk.BooleanVar(value=self.memory.settings.get("cerca_tutti", False))
         self.v_order = tk.StringVar(value=self.memory.settings.get("nome_file", "at"))
         self.v_dg = tk.StringVar()
-        more = ttk.Menubutton(tb, text="⋯  Altro")
+        more = ttk.Menubutton(tb, text="Altro" if self.theme == "win98" else "⋯  Altro")
         more.pack(side="right", before=first)    # per primo: con la finestra stretta resta intero
         self.btn_more = more
         m = tk.Menu(more, tearoff=False, bg=C["panel"], fg=C["fg"], activebackground=C["sel"],
@@ -224,6 +314,13 @@ class App:
         m.add_checkbutton(label="Anche le sottocartelle", variable=self.v_sub)
         m.add_checkbutton(label="Cerca anche i brani che hanno già gli autori nei tag",
                           variable=self.v_all)
+        m.add_separator()
+        m.add_command(label="Aspetto (alla prossima apertura):", state="disabled")
+        self.v_theme = tk.StringVar(value=self.theme)
+        m.add_radiobutton(label="      Scuro", variable=self.v_theme, value="scuro",
+                          command=self.set_theme)
+        m.add_radiobutton(label="      Windows 98", variable=self.v_theme, value="win98",
+                          command=self.set_theme)
         m.add_separator()
         m.add_command(label="Nome dei file senza tag:", state="disabled")
         m.add_radiobutton(label="      Artista - Titolo", variable=self.v_order, value="at",
@@ -267,7 +364,7 @@ class App:
             self.tree.tag_configure(lev, foreground=C[{"verde": "green", "giallo": "yellow",
                                                       "rosso": "red"}[lev]])
         self.tree.tag_configure("errore", foreground=C["dim"])
-        self.tree.tag_configure("corrente", background="#4a3a22")    # brano che si sta cercando
+        self.tree.tag_configure("corrente", background=C["current"])    # brano che si sta cercando
         sb = ttk.Scrollbar(mid, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
@@ -442,7 +539,7 @@ class App:
         ttk.Label(f, text=os.path.basename(path), font=(FAMILY, 12, "bold")).pack(anchor="w")
         ttk.Label(f, text="Nel file ci sono più playlist: scegli quella della serata.",
                   style="Dim.TLabel").pack(anchor="w", pady=(2, 8))
-        lb = tk.Listbox(f, height=min(15, len(names)), width=60, bg=C["panel"], fg=C["fg"],
+        lb = tk.Listbox(f, height=min(15, len(names)), width=60, bg=C["list_bg"], fg=C["fg"],
                         selectbackground=C["sel"], selectforeground="#ffffff",
                         highlightthickness=0, relief="flat", font=F, activestyle="none")
         for n, count in names:
@@ -960,7 +1057,7 @@ class App:
                                 pady=6, relief="flat", **opts)
             else:
                 cell = tk.Radiobutton(grid, text=text, variable=sel, value=k, indicatoron=0,
-                                      bg=C["panel"], fg=C["fg"], selectcolor=C["sel"],
+                                      bg=C["panel"], fg=C["fg"], selectcolor=C["pick"],
                                       activebackground=C["sel"], font=F, padx=6, pady=6,
                                       relief="flat", offrelief="flat", bd=3, **opts)
                 cell.bind("<Double-Button-1>", use)
@@ -1179,6 +1276,15 @@ class App:
             r.name_order = want
             return True
         return False
+
+    def set_theme(self):
+        """Altro → Aspetto: si salva e si vede alla prossima apertura di Borderò."""
+        name = self.v_theme.get()
+        self.memory.settings["aspetto"] = name
+        self.memory.save()
+        if name != self.theme:
+            messagebox.showinfo(APP_NAME, "Aspetto «" + ("Windows 98" if name == "win98" else
+                                "Scuro") + "» salvato: chiudi e riapri Borderò per vederlo.")
 
     def set_name_order(self):
         """Cambiata l'impostazione «Nome dei file senza tag»: vale anche per la lista aperta."""
@@ -1463,7 +1569,7 @@ class App:
                 row=r, column=0, columnspan=2, sticky="w", pady=(8, 0))
             r += 1
             for title, url in res["sources"]:
-                link = tk.Label(f, text=title[:70], fg="#8fb3ff", bg=C["bg"], cursor="hand2",
+                link = tk.Label(f, text=title[:70], fg=C["link"], bg=C["bg"], cursor="hand2",
                                 font=(FAMILY, 9, "underline"))
                 link.grid(row=r, column=0, columnspan=2, sticky="w")
                 link.bind("<Button-1>", lambda e, u=url: webbrowser.open(u))
@@ -1670,7 +1776,7 @@ class App:
                                "grid & break…, feat. …, (128kbit)", variable=v_ver).pack(anchor="w")
         ttk.Label(f, text="Parole da togliere (una per riga; mai la prima parola del titolo):").pack(
             anchor="w", pady=(10, 2))
-        txt = tk.Text(f, height=8, width=50, bg=C["panel"], fg=C["fg"], insertbackground=C["fg"],
+        txt = tk.Text(f, height=8, width=50, bg=C["list_bg"], fg=C["fg"], insertbackground=C["fg"],
                       relief="flat", font=F)
         txt.insert("1.0", "\n".join(words))
         txt.pack(fill="x")

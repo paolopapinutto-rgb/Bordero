@@ -1215,3 +1215,50 @@ def test_apri_rekordbox_xml_sceglie_playlist(tmp_path, monkeypatch):
         assert [r.title for r in app.rows] == ["We Come 1", "Get Lucky"]
     finally:
         app.quit()
+
+
+def test_aspetto_windows_98(tmp_path, monkeypatch):
+    """Altro → Aspetto: Windows 98 (grigio, in rilievo, senza emoji), alla prossima apertura."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    p = tmp_path / "serata.csv"
+    p.write_text("#;Title;Artist\n1;Get Lucky;Daft Punk\n2;Brano ignoto;Nessuno\n", encoding="utf-8")
+    mem = Memory(str(tmp_path / "mem.json"))
+    root = _tk()
+    app = gui.App(root, memory=mem, client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        infos = []
+        monkeypatch.setattr(gui.messagebox, "showinfo", lambda *a, **k: infos.append(a))
+        app.v_theme.set("win98")
+        app.set_theme()
+        assert mem.settings["aspetto"] == "win98" and "riapri" in infos[0][1]
+    finally:
+        app.quit()
+    root = _tk()
+    app = gui.App(root, memory=mem, client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        root.geometry("1100x520")
+        assert gui.ttk.Style(root).theme_use() == "classic" and gui.C["bg"] == "#c0c0c0"
+        assert app.btn_search.cget("text") == "2 Cerca autori"
+        assert app.btn_save.cget("text") == "3 Salva lista"
+        assert gui.App.SEARCH_TEXT == "2  🔍 Cerca autori"            # l'altro aspetto non cambia
+        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 2)
+        app.search()
+        _pump(root, lambda: not app.busy)
+        app.tree.selection_set(app.tree.get_children()[0])
+        root.update()
+        _shot(root, "aspetto_win98.png")
+        assert app.btn_search.cget("text") == "2 Cerca autori"
+    finally:
+        app.quit()
+    mem.settings["aspetto"] = "scuro"                              # e si torna indietro
+    root = _tk()
+    app = gui.App(root, memory=mem, client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        assert gui.ttk.Style(root).theme_use() == "clam" and gui.C["bg"] == "#1e2128"
+        assert app.btn_search.cget("text") == gui.App.SEARCH_TEXT
+    finally:
+        app.quit()
