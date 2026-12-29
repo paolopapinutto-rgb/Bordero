@@ -387,6 +387,7 @@ class App:
             initialdir=start,
             filetypes=[("Liste e cronologie", " ".join("*" + e for e in playlists.LIST_EXT)),
                        ("CSV", "*.csv *.txt"), ("Playlist e VirtualDJ", "*.m3u *.m3u8"),
+                       ("Cronologia di Traktor", "*.nml"),
                        ("Tutti i file", "*.*")])
         if path:
             self.load_csv(path)

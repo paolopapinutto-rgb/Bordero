@@ -1,5 +1,5 @@
 """Liste di brani da aprire con «o Lista»: CSV (vedi csvlist), playlist .m3u/.m3u8 (anche la
-cronologia di VirtualDJ, che è un .m3u) e, più avanti, le cronologie di altri programmi DJ.
+cronologia di VirtualDJ, che è un .m3u) e la cronologia di Traktor (.nml).
 
 read_list(path) restituisce una lista di elementi, nell'ordine della serata:
 - una Row senza file audio (chiave «csv:titolo|artista», come per i CSV), quando il file del
@@ -10,6 +10,7 @@ import html
 import os
 import re
 import urllib.parse
+import xml.etree.ElementTree as ET
 
 from . import csvlist
 from .csvlist import CsvError, csv_key
@@ -17,7 +18,7 @@ from .store import Row
 from .tags import AUDIO_EXT
 from .text import from_filename
 
-LIST_EXT = (".csv", ".txt", ".m3u", ".m3u8")
+LIST_EXT = (".csv", ".txt", ".m3u", ".m3u8", ".nml")
 _VDJ = re.compile(r"<(\w+)>(.*?)</\1>", re.S)
 
 
@@ -26,6 +27,8 @@ def read_list(path):
     ext = os.path.splitext(path)[1].lower()
     if ext in (".m3u", ".m3u8"):
         return read_m3u(path)
+    if ext == ".nml":
+        return read_nml(path)
     return csvlist.read_csv(path)
 
 
@@ -115,4 +118,71 @@ def read_m3u(path):
         info = {}
     if not out:
         raise CsvError("Nella playlist non ho trovato brani.")
+    return out
+
+
+def _traktor_path(volume, dir_, file_):
+    """Il file di una voce di Traktor su questo computer, se c'è (VOLUME «C:» su Windows,
+    il nome del disco su Mac: «Macintosh HD» è la radice, gli altri sono in /Volumes)."""
+    rel = (dir_ or "").replace("/:", "/").strip("/")
+    cands = []
+    if re.match(r"^[A-Za-z]:$", volume or ""):
+        cands.append(os.path.join(volume + os.sep, *rel.split("/"), file_))
+    else:
+        cands.append(os.path.join("/", rel, file_))
+        if volume:
+            cands.append(os.path.join("/Volumes", volume, rel, file_))
+    for c in cands:
+        if os.path.isfile(c):
+            return os.path.normpath(c)
+    return None
+
+
+def read_nml(path):
+    """Cronologia di Traktor (Documenti/Native Instruments/Traktor …/History/*.nml): i brani
+    nell'ordine della serata; quelli solo ascoltati in cuffia (non suonati) restano fuori."""
+    try:
+        tree = ET.parse(path)
+    except (OSError, ET.ParseError) as e:
+        raise CsvError(f"Non riesco a leggere il file di Traktor: {e}")
+    root = tree.getroot()
+    if root.tag != "NML":
+        raise CsvError("Non sembra un file di Traktor (.nml).")
+    tracks = {}
+    collection = []
+    for e in root.iterfind("COLLECTION/ENTRY"):
+        loc = e.find("LOCATION")
+        vol, dir_, file_ = ((loc.get("VOLUME", ""), loc.get("DIR", ""), loc.get("FILE", ""))
+                            if loc is not None else ("", "", ""))
+        info = e.find("INFO")
+        try:
+            dur = float(info.get("PLAYTIME_FLOAT") or info.get("PLAYTIME") or 0) if info is not None else 0.0
+        except ValueError:
+            dur = 0.0
+        ext = e.find("EXTENDEDDATA")
+        t = {"title": e.get("TITLE", ""), "artist": e.get("ARTIST", ""), "duration": dur,
+             "file": _traktor_path(vol, dir_, file_), "name": file_,
+             "public": ext is None or ext.get("PLAYEDPUBLIC", "1") != "0"}
+        tracks[vol + dir_ + file_] = t
+        collection.append(t)
+    order = []
+    for pk in root.iterfind(".//PLAYLIST/ENTRY/PRIMARYKEY"):
+        t = tracks.get(pk.get("KEY", ""))
+        if t is not None:
+            order.append(t)
+    out, seen = [], set()
+    for t in order or collection:
+        if not t["public"]:
+            continue
+        if t["file"]:
+            if t["file"] not in seen:
+                seen.add(t["file"])
+                out.append(t["file"])
+            continue
+        title, artist = t["title"], t["artist"]
+        if not title and t["name"]:
+            artist, title = from_filename(t["name"])
+        _row(title, artist, seen, out, t["duration"])
+    if not out:
+        raise CsvError("Nel file di Traktor non ho trovato brani suonati.")
     return out

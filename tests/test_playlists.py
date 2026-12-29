@@ -58,3 +58,54 @@ def test_m3u_utf16_e_vuota(tmp_path):
 def test_csv_come_prima(tmp_path):
     p = _w(tmp_path / "s.csv", "#;Title;Artist\n1;Get Lucky;Daft Punk\n")
     assert [(r.title, r.artist) for r in playlists.read_list(p)] == [("Get Lucky", "Daft Punk")]
+
+
+NML = """<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<NML VERSION="19"><HEAD COMPANY="www.native-instruments.com" PROGRAM="Traktor"></HEAD>
+<COLLECTION ENTRIES="4">
+<ENTRY TITLE="Show Me Love" ARTIST="Robin S"><LOCATION DIR="/:Musica/:" FILE="robin.mp3" VOLUME="Z:"></LOCATION>
+<INFO PLAYTIME="256" PLAYTIME_FLOAT="256.300"></INFO><EXTENDEDDATA EXTENDEDTYPE="HistoryData" PLAYEDPUBLIC="1"></EXTENDEDDATA></ENTRY>
+<ENTRY TITLE="Get Lucky" ARTIST="Daft Punk"><LOCATION DIR="/:Musica/:" FILE="lucky.mp3" VOLUME="Z:"></LOCATION>
+<INFO PLAYTIME="248"></INFO><EXTENDEDDATA EXTENDEDTYPE="HistoryData" PLAYEDPUBLIC="1"></EXTENDEDDATA></ENTRY>
+<ENTRY TITLE="Solo in cuffia" ARTIST="Nessuno"><LOCATION DIR="/:Musica/:" FILE="cuffia.mp3" VOLUME="Z:"></LOCATION>
+<EXTENDEDDATA EXTENDEDTYPE="HistoryData" PLAYEDPUBLIC="0"></EXTENDEDDATA></ENTRY>
+<ENTRY ARTIST=""><LOCATION DIR="/:Musica/:" FILE="Faithless - We Come 1.wav" VOLUME="Z:"></LOCATION></ENTRY>
+</COLLECTION><SETS ENTRIES="0"></SETS>
+<PLAYLISTS><NODE TYPE="FOLDER" NAME="$ROOT"><SUBNODES COUNT="1"><NODE TYPE="PLAYLIST" NAME="HistoryPlaylist">
+<PLAYLIST ENTRIES="5" TYPE="LIST">
+<ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Z:/:Musica/:lucky.mp3"></PRIMARYKEY></ENTRY>
+<ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Z:/:Musica/:cuffia.mp3"></PRIMARYKEY></ENTRY>
+<ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Z:/:Musica/:robin.mp3"></PRIMARYKEY></ENTRY>
+<ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Z:/:Musica/:lucky.mp3"></PRIMARYKEY></ENTRY>
+<ENTRY><PRIMARYKEY TYPE="TRACK" KEY="Z:/:Musica/:Faithless - We Come 1.wav"></PRIMARYKEY></ENTRY>
+</PLAYLIST></NODE></SUBNODES></NODE></PLAYLISTS></NML>
+"""
+
+
+def test_cronologia_traktor(tmp_path):
+    p = _w(tmp_path / "history_2026y12m28d_23h14m02s.nml", NML)
+    rows = playlists.read_list(p)
+    assert [(r.title, r.artist) for r in rows] == [               # ordine della serata,
+        ("Get Lucky", "Daft Punk"), ("Show Me Love", "Robin S"),  # senza la cuffia e
+        ("We Come 1", "Faithless")]                               # senza doppioni
+    assert rows[1].duration == 256.3
+
+
+def test_traktor_file_presente(tmp_path):
+    """Il file c'è su questo computer: Windows (VOLUME «C:») o Mac (il disco principale)."""
+    music = tmp_path / "Musica"
+    music.mkdir()
+    (music / "lucky.mp3").write_bytes(b"x")
+    vol = music.drive if os.name == "nt" else "Macintosh HD"
+    dir_ = "".join("/:" + p for p in music.parts[1:]) + "/:"
+    nml = NML.replace('VOLUME="Z:"', f'VOLUME="{vol}"').replace('DIR="/:Musica/:"', f'DIR="{dir_}"')
+    nml = nml.replace("Z:/:Musica/:", vol + dir_)
+    out = playlists.read_list(_w(tmp_path / "h.nml", nml))
+    assert out[0] == os.path.normpath(str(music / "lucky.mp3")) and out[1].title == "Show Me Love"
+
+
+def test_nml_rotto(tmp_path):
+    with pytest.raises(CsvError):
+        playlists.read_list(_w(tmp_path / "x.nml", "<NML><COLLECTION>"))
+    with pytest.raises(CsvError):
+        playlists.read_list(_w(tmp_path / "y.nml", "<ALTRO/>"))
