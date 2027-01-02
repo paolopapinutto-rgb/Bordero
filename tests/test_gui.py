@@ -1338,3 +1338,30 @@ def test_doppioni_tieni_o_elimina(tmp_path, monkeypatch):
         assert "prossime liste" in app.v_status.get()
     finally:
         app.quit()
+
+
+def test_rekordbox_piu_playlist(tmp_path, monkeypatch):
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    from test_playlists import RB
+    p = tmp_path / "rekordbox.xml"
+    p.write_text(RB, encoding="utf-8")
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+
+    def click():
+        w = app._playlist_win
+        root.update()
+        w._lb.selection_set(0, "end")                   # tutte e due
+        w._ok.invoke()
+    try:
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
+        root.after(300, click)
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 4)
+        assert [r.title for r in app.rows] == ["Show Me Love", "Get Lucky", "We Come 1", "Get Lucky"]
+        assert len(app.tree.get_children()) == 4
+    finally:
+        app.quit()

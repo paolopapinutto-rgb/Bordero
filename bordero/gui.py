@@ -589,22 +589,25 @@ class App:
         self._run(job, "Leggo la lista…")
 
     def choose_playlist(self, path, names):
-        """Finestra per scegliere una playlist del file di Rekordbox. → nome o None."""
+        """Finestra per scegliere una o più playlist del file di Rekordbox (Ctrl/Cmd + clic).
+        → elenco dei nomi (vuoto se si annulla)."""
         w = tk.Toplevel(self.root)
         w.title("Scegli la playlist")
         w.configure(bg=C["bg"])
         w.transient(self.root)
         f = ttk.Frame(w, padding=12)
         f.pack(fill="both", expand=True)
-        result = {"r": None}
+        result = {"r": []}
         bar = ttk.Frame(f)
         bar.pack(side="bottom", fill="x", pady=(10, 0))
         ttk.Label(f, text=os.path.basename(path), font=(FAMILY, 12, "bold")).pack(anchor="w")
-        ttk.Label(f, text="Nel file ci sono più playlist: scegli quella della serata.",
+        ttk.Label(f, text="Nel file ci sono più playlist: scegli quella della serata (per più "
+                  "playlist insieme: Ctrl o Cmd + clic).",
                   style="Dim.TLabel").pack(anchor="w", pady=(2, 8))
         lb = tk.Listbox(f, height=min(15, len(names)), width=60, bg=C["list_bg"], fg=C["fg"],
                         selectbackground=C["sel"], selectforeground="#ffffff",
-                        highlightthickness=0, relief="flat", font=F, activestyle="none")
+                        highlightthickness=0, relief="flat", font=F, activestyle="none",
+                        selectmode="extended")
         for n, count in names:
             lb.insert("end", f"{n}   ({count} brani)")
         lb.pack(fill="both", expand=True)
@@ -613,8 +616,7 @@ class App:
         lb.see(lb.curselection()[0])
 
         def ok(*_):
-            if lb.curselection():
-                result["r"] = names[lb.curselection()[0]][0]
+            result["r"] = [names[i][0] for i in lb.curselection()]
             w.destroy()
         lb.bind("<Double-Button-1>", ok)
         w._ok = ttk.Button(bar, text="Apri", style="Accent.TButton", command=ok)
