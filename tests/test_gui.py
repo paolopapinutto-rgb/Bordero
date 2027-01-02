@@ -1325,7 +1325,7 @@ def test_doppioni_tieni_o_elimina(tmp_path, monkeypatch):
         app.set_dups()
         assert [r.title for r in app.rows] == ["Get Lucky", "Volare", "Show Me Love"]
         assert "Doppioni eliminati: 1" in app.v_status.get() and mem.settings["doppioni"] == "elimina"
-        assert [app.tree.set(str(id(r)), "n") for r in app.rows] == ["1", "2", "3"]
+        assert [str(app.tree.set(str(id(r)), "n")) for r in app.rows] == ["1", "2", "3"]
         monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(b),))
         app.add_list()                                    # niente di nuovo da aggiungere
         root.update()
