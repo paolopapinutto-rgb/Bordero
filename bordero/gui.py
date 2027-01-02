@@ -1260,10 +1260,11 @@ class App:
     def _refresh_row(self, r):
         iid = str(id(r))
         if self.tree.exists(iid):
-            i = self.rows.index(r) + 1
+            i = next((n for n, x in enumerate(self.rows, 1) if x is r), 0)   # per identità
             tags = (r.level, "corrente") if r is getattr(self, "_current", None) else (r.level,)
             self.tree.item(iid, values=self._values(i, r), tags=tags)
-        if self._selected_rows() == [r]:
+        sel = self._selected_rows()
+        if len(sel) == 1 and sel[0] is r:
             self._on_select()
 
     # ------------------------------------------------------------------ spunte
@@ -1356,10 +1357,11 @@ class App:
         return item if isinstance(item, str) else item.path
 
     def _remove_rows(self, rows):
+        gone = {id(r) for r in rows}                 # per identità: due doppioni sono «uguali»
         for r in rows:
             self.tree.delete(str(id(r)))
-            self.rows.remove(r)
             self._off.discard(id(r))
+        self.rows = [r for r in self.rows if id(r) not in gone]
         for i, r in enumerate(self.rows, 1):
             self.tree.set(str(id(r)), "n", i)
 
