@@ -365,7 +365,7 @@ def test_open_csv(tmp_path, monkeypatch):
     app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
                   client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
     try:
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 2)
         assert app.rows[0].title == "Get Lucky" and "serata.csv" in app.v_folders.get()
@@ -383,7 +383,7 @@ def test_open_csv(tmp_path, monkeypatch):
         bad.write_text("File;Durata\nx.mp3;1\n", encoding="utf-8")
         errors = []
         monkeypatch.setattr(gui.messagebox, "showerror", lambda *a, **k: errors.append(a))
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(bad))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(bad),))
         app.open_csv()
         assert errors and len(app.rows) == 2
     finally:
@@ -402,7 +402,7 @@ def test_chiedi_a_gemini(tmp_path, monkeypatch):
     app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
                   client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
     try:
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 1)
         row = app.rows[0]
@@ -450,7 +450,7 @@ def test_discogs_errore_non_blocca(tmp_path, monkeypatch):
         app.dg_fetch = RejectFetch()
         app._make_discogs()
         assert app.dg is not None
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 3)
         warns = []
@@ -487,7 +487,7 @@ def test_menu_tasto_destro(tmp_path, monkeypatch):
     app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
                   client=musicbrainz.Client(None, fetch=fetch, interval=0))
     try:
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 2)
         app.search()
@@ -540,7 +540,7 @@ def test_gemini_automatico(tmp_path, monkeypatch):
         fake = Fake(answer={"title": "Get Lucky", "artist": "Daft Punk", "original_title": "",
                             "original_artist": "", "note": "Corretto l'artista."})
         app.gemini_fetch = fake
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 2)
         app.v_ai.set(False)
@@ -634,7 +634,7 @@ def test_genius_dopo_musicbrainz(tmp_path, monkeypatch):
         app.genius_fetch = GnFetch()
         app._make_discogs()
         assert "Genius ✓" in app.menu.entrycget(app._dg_item, "label")
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 1)
         app.search()
@@ -671,7 +671,7 @@ def test_filtro_file_lista(tmp_path, monkeypatch):
     app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
                   client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
     try:
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 3)
         out = str(tmp_path / "lista.csv")
@@ -718,7 +718,7 @@ def test_archivio_brani_sicuri(tmp_path, monkeypatch):
     app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
                   client=musicbrainz.Client(None, fetch=fetch, interval=0))
     try:
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(a))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(a),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 2)
         row = app.rows[0]
@@ -734,7 +734,7 @@ def test_archivio_brani_sicuri(tmp_path, monkeypatch):
         root.update()
         app.mark_trusted()
         assert len(app.archive) == 2
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(b))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(b),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 1)
         again = app.rows[0]
@@ -760,7 +760,7 @@ def test_contatore_tempo_ricerca(tmp_path, monkeypatch):
     app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
                   client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
     try:
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 2)
         assert app.v_timer.get() == ""                     # leggere la lista non conta
@@ -831,7 +831,7 @@ def test_archivio_da_memoria_e_aggiungi_verdi(tmp_path, monkeypatch):
                   client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
     try:
         assert app.archive.get("Sola", "Nessuno") is not None           # dalla memoria
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 2)
         w = app.show_archive()
@@ -866,7 +866,7 @@ def test_musicbrainz_occupato_si_spegne(tmp_path, monkeypatch):
     app = gui.App(root, memory=mem, client=client)
     try:
         root.geometry("1000x640")
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 2)
         warns = []
@@ -940,7 +940,7 @@ def test_inverti_titolo_e_artista(tmp_path, monkeypatch):
     mem = Memory(str(tmp_path / "mem.json"))
     app = gui.App(root, memory=mem, client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
     try:
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 1)
         row = app.rows[0]
@@ -1173,7 +1173,7 @@ def test_apri_playlist_m3u(tmp_path, monkeypatch):
     app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
                   client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
     try:
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 2)
         lucky, robin = app.rows
@@ -1207,7 +1207,7 @@ def test_apri_rekordbox_xml_sceglie_playlist(tmp_path, monkeypatch):
         w._lb.selection_set(1)
         w._ok.invoke()
     try:
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
         root.after(300, click)
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 2)
@@ -1243,7 +1243,7 @@ def test_aspetto_windows_98(tmp_path, monkeypatch):
         assert app.btn_search.cget("text") == "2 Cerca autori"
         assert app.btn_save.cget("text") == "3 Salva lista"
         assert gui.App.SEARCH_TEXT == "2  🔍 Cerca autori"            # l'altro aspetto non cambia
-        monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **k: str(p))
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(p),))
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 2)
         app.search()
@@ -1260,5 +1260,44 @@ def test_aspetto_windows_98(tmp_path, monkeypatch):
     try:
         assert gui.ttk.Style(root).theme_use() == "clam" and gui.C["bg"] == "#1e2128"
         assert app.btn_search.cget("text") == gui.App.SEARCH_TEXT
+    finally:
+        app.quit()
+
+
+def test_piu_liste_in_una(tmp_path, monkeypatch):
+    """«o Lista» con più file: una sola lista; i doppioni tra liste diverse restano (passaggi
+    contati); «Aggiungi un'altra lista…» aggiunge senza ripartire da zero."""
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    a = tmp_path / "prima.csv"
+    a.write_text("#;Title;Artist\n1;Get Lucky;Daft Punk\n2;Volare;Modugno\n", encoding="utf-8")
+    b = tmp_path / "seconda.m3u8"
+    b.write_text("#EXTINF:1,Robin S - Show Me Love\nx.mp3\n#EXTINF:1,Daft Punk - Get Lucky\ny.mp3\n",
+                 encoding="utf-8")
+    c = tmp_path / "terza.csv"
+    c.write_text("#;Title;Artist\n1;Finally;Ce Ce Peniston\n", encoding="utf-8")
+    root = _tk()
+    app = gui.App(root, memory=Memory(str(tmp_path / "mem.json")),
+                  client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(a), str(b)))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 4)
+        assert [r.title for r in app.rows] == ["Get Lucky", "Volare", "Show Me Love", "Get Lucky"]
+        assert app.v_folders.get() == "Liste: 2 file (prima.csv, seconda.m3u8)"
+        assert "4 brani letti da 2 liste" in app.v_status.get()
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(c),))
+        app.add_list()
+        _pump(root, lambda: not app.busy and len(app.rows) == 5)
+        assert app.rows[-1].title == "Finally" and "aggiunti" in app.v_status.get()
+        assert app.v_folders.get() == "Liste: 3 file (prima.csv, seconda.m3u8, terza.csv)"
+        app.search()
+        _pump(root, lambda: not app.busy)
+        lucky = [r for r in app.rows if r.title == "Get Lucky"]
+        assert len(lucky) == 2 and all(r.composers for r in lucky)    # tutti e due trovati
+        app.open_csv()                                                 # «o Lista»: da zero
+        _pump(root, lambda: not app.busy and len(app.rows) == 1)
+        assert app.v_folders.get() == "Lista: " + str(c)
     finally:
         app.quit()

@@ -105,6 +105,7 @@ class App:
         self.rows = []
         # all'avvio la lista è vuota; «Apri cartella» parte dall'ultima cartella usata
         self.folders = []
+        self.lists = []                # liste aperte con «o Lista» / «Aggiungi un'altra lista»
         old = self.memory.settings.get("cartelle", [])
         self.last_dir = self.memory.settings.get("ultima_cartella", "") or (old[-1] if old else "")
         self.last_csv_dir = self.memory.settings.get("ultima_cartella_csv", "")
@@ -306,6 +307,7 @@ class App:
             if busy_off:
                 self._busy_items.append(m.index("end"))
         item("📁  Aggiungi un'altra cartella…", self.add_folder)
+        item("📄  Aggiungi un'altra lista…", self.add_list)
         item("Svuota la lista", self.clear)
         m.add_separator()
         item("🖼  Copertine…", self.add_covers)
@@ -450,8 +452,17 @@ class App:
     # ------------------------------------------------------------------ cartelle
     def _update_folders(self):
         n = len(self.folders)
-        self.v_folders.set("Cartelle: " + ("nessuna" if not n else
-                                           "; ".join(self.folders[:3]) + (f" e altre {n - 3}" if n > 3 else "")))
+        parts = []
+        if n or not self.lists:
+            parts.append("Cartelle: " + ("nessuna" if not n else "; ".join(self.folders[:3]) +
+                                         (f" e altre {n - 3}" if n > 3 else "")))
+        k = len(self.lists)
+        if k == 1:
+            parts.append("Lista: " + self.lists[0])
+        elif k:
+            names = ", ".join(os.path.basename(p) for p in self.lists[:3])
+            parts.append(f"Liste: {k} file ({names}" + (f" e altri {k - 3})" if k > 3 else ")"))
+        self.v_folders.set(" · ".join(parts))
 
     def _ask_folder(self):
         start = self.last_dir if self.last_dir and os.path.isdir(self.last_dir) else os.path.expanduser("~")
@@ -472,40 +483,68 @@ class App:
         self._update_folders()
         self.load_folders([d])
 
-    def open_csv(self):
-        """«o Lista»: la lista riparte da zero con i brani di un file CSV o di una playlist
-        (per esempio la cronologia di una serata del programma DJ)."""
-        if self.busy:
-            return
+    def _ask_lists(self):
+        """La finestra per scegliere una o più liste (Ctrl/Cmd + clic). → elenco di percorsi."""
         start = self.last_csv_dir if self.last_csv_dir and os.path.isdir(self.last_csv_dir) \
             else (self.last_dir or os.path.expanduser("~"))
-        path = filedialog.askopenfilename(
-            title="Scegli la lista dei brani (CSV, playlist, cronologia del programma DJ)",
+        paths = filedialog.askopenfilenames(
+            title="Scegli una o più liste (CSV, playlist, cronologie del programma DJ)",
             initialdir=start,
             filetypes=[("Liste e cronologie", " ".join("*" + e for e in playlists.LIST_EXT)),
                        ("CSV", "*.csv *.txt"), ("Playlist e VirtualDJ", "*.m3u *.m3u8"),
                        ("Cronologia di Traktor", "*.nml"), ("Rekordbox (xml o txt)", "*.xml *.txt"),
                        ("Tutti i file", "*.*")])
-        if path:
-            self.load_csv(path)
+        if isinstance(paths, str):                   # alcune versioni di Tk: una stringa
+            paths = self.root.tk.splitlist(paths)
+        return list(paths or [])
 
-    def load_csv(self, path):
+    def open_csv(self):
+        """«o Lista»: la lista riparte da zero con i brani di uno o più file (CSV, playlist,
+        cronologie del programma DJ), uniti in una sola lista."""
         if self.busy:
             return
-        try:
-            try:
-                rows = playlists.read_list(path)
-            except playlists.ChoosePlaylist as c:         # Rekordbox: più playlist
-                name = self.choose_playlist(path, c.names)
-                if not name:
-                    return
-                rows = playlists.read_rekordbox(path, name)
-        except csvlist.CsvError as e:
-            messagebox.showerror(APP_NAME, f"{os.path.basename(path)}\n\n{e}")
+        paths = self._ask_lists()
+        if paths:
+            self.load_csv(paths)
+
+    def add_list(self):
+        """Altro → «Aggiungi un'altra lista…»: i brani si aggiungono a quelli già in lista."""
+        if self.busy:
             return
-        self.last_csv_dir = os.path.dirname(path)
-        self.clear()
-        self.v_folders.set("Lista: " + path)
+        paths = self._ask_lists()
+        if paths:
+            self.load_csv(paths, append=True)
+
+    def load_csv(self, paths, append=False):
+        """Legge una o più liste e le mette in una sola. Dentro un file i doppioni si uniscono;
+        un brano che c'è in due liste diverse compare due volte (passaggi contati)."""
+        if self.busy:
+            return
+        if isinstance(paths, str):
+            paths = [paths]
+        rows = []
+        for path in paths:
+            try:
+                try:
+                    rows += playlists.read_list(path)
+                except playlists.ChoosePlaylist as c:     # Rekordbox: più playlist
+                    names = self.choose_playlist(path, c.names)
+                    if not names:
+                        continue
+                    for name in ([names] if isinstance(names, str) else names):
+                        rows += playlists.read_rekordbox(path, name)
+            except csvlist.CsvError as e:
+                messagebox.showerror(APP_NAME, f"{os.path.basename(path)}\n\n{e}")
+                continue
+            self.lists.append(path)
+        if not rows:
+            return
+        self.last_csv_dir = os.path.dirname(paths[-1])
+        opened = [p for p in paths if p in self.lists]
+        if not append:
+            self.clear()
+            self.lists = opened
+        self._update_folders()
 
         def job():
             self._post("progress", 0, len(rows))
@@ -522,7 +561,8 @@ class App:
                     self.memory.put(row)
                 self._post("add", row)
             self._post("progress", len(rows), len(rows))
-            return f"{len(rows)} brani letti dalla lista"
+            what = "dalla lista" if len(opened) == 1 else f"da {len(opened)} liste"
+            return f"{len(rows)} brani {'aggiunti' if append else 'letti'} {what}"
         self._run(job, "Leggo la lista…")
 
     def choose_playlist(self, path, names):
@@ -583,6 +623,7 @@ class App:
             return
         self.rows = []
         self.folders = []
+        self.lists = []
         self._off.clear()
         self.tree.delete(*self.tree.get_children())
         self._update_folders()
