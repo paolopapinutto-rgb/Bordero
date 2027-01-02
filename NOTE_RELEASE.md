@@ -1,3 +1,13 @@
+## Borderò 0.5.3
+
+**Più liste in una sola**
+- In **«o 📄 Lista»** puoi scegliere **più file insieme** (Ctrl o Cmd + clic), anche di programmi diversi (Traktor, VirtualDJ, Rekordbox, CSV…): diventano una sola lista.
+- **Altro → «📄 Aggiungi un'altra lista…»**: aggiunge una lista a quella già aperta, senza ripartire da zero.
+- **Altro → «Doppioni tra le liste»**: **Tieni** (un brano che c'è in due liste compare due volte, così conti i passaggi) oppure **Elimina** (ogni brano una volta sola; scegliendolo, i doppioni già in lista si tolgono subito). La scelta resta salvata.
+- **Rekordbox .xml**: nella finestra «Scegli la playlist» puoi selezionarne **più di una** (Ctrl o Cmd + clic).
+- In alto vedi quali liste sono aperte («Liste: 3 file (…)»). Con «3 Salva lista» salvi la lista unica.
+- Corretto: togliendo un brano che compariva due volte, a volte sparivano le righe sbagliate.
+
 ## Borderò 0.5.2
 
 **Apri direttamente la cronologia della serata** – il pulsante «o CSV» ora si chiama **«o 📄 Lista»** e apre anche:
