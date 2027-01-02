@@ -1301,3 +1301,39 @@ def test_piu_liste_in_una(tmp_path, monkeypatch):
         assert app.v_folders.get() == "Lista: " + str(c)
     finally:
         app.quit()
+
+
+def test_doppioni_tieni_o_elimina(tmp_path, monkeypatch):
+    from bordero import gui, musicbrainz
+    from bordero.store import Memory
+    from fake_mb import FakeFetch
+    a = tmp_path / "prima.csv"
+    a.write_text("#;Title;Artist\n1;Get Lucky;Daft Punk\n2;Volare;Modugno\n", encoding="utf-8")
+    b = tmp_path / "seconda.m3u8"
+    b.write_text("#EXTINF:1,Robin S - Show Me Love\nx.mp3\n#EXTINF:1,Daft Punk - Get Lucky\ny.mp3\n",
+                 encoding="utf-8")
+    mem = Memory(str(tmp_path / "mem.json"))
+    root = _tk()
+    app = gui.App(root, memory=mem, client=musicbrainz.Client(None, fetch=FakeFetch(), interval=0))
+    try:
+        assert app.v_dups.get() == "tieni"
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(a), str(b)))
+        app.open_csv()
+        _pump(root, lambda: not app.busy and len(app.rows) == 4)
+        app.v_dups.set("elimina")                         # subito: il secondo Get Lucky se ne va
+        app.set_dups()
+        assert [r.title for r in app.rows] == ["Get Lucky", "Volare", "Show Me Love"]
+        assert "Doppioni eliminati: 1" in app.v_status.get() and mem.settings["doppioni"] == "elimina"
+        assert [app.tree.set(str(id(r)), "n") for r in app.rows] == ["1", "2", "3"]
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(b),))
+        app.add_list()                                    # niente di nuovo da aggiungere
+        root.update()
+        assert len(app.rows) == 3 and "Nessun brano nuovo" in app.v_status.get()
+        monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(a), str(b)))
+        app.open_csv()                                    # da zero, già senza doppioni
+        _pump(root, lambda: not app.busy and len(app.rows) == 3)
+        app.v_dups.set("tieni")
+        app.set_dups()
+        assert "prossime liste" in app.v_status.get()
+    finally:
+        app.quit()

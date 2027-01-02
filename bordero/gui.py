@@ -293,6 +293,7 @@ class App:
         self.v_sub = tk.BooleanVar(value=self.memory.settings.get("sottocartelle", True))
         self.v_all = tk.BooleanVar(value=self.memory.settings.get("cerca_tutti", False))
         self.v_order = tk.StringVar(value=self.memory.settings.get("nome_file", "at"))
+        self.v_dups = tk.StringVar(value=self.memory.settings.get("doppioni", "tieni"))
         self.v_dg = tk.StringVar()
         more = ttk.Menubutton(tb, text="Altro" if self.theme == "win98" else "⋯  Altro")
         more.pack(side="right", before=first)    # per primo: con la finestra stretta resta intero
@@ -329,6 +330,12 @@ class App:
                           command=self.set_name_order)
         m.add_radiobutton(label="      Titolo - Artista", variable=self.v_order, value="ta",
                           command=self.set_name_order)
+        m.add_separator()
+        m.add_command(label="Doppioni tra le liste:", state="disabled")
+        m.add_radiobutton(label="      Tieni (un brano in due liste compare due volte)",
+                          variable=self.v_dups, value="tieni", command=self.set_dups)
+        m.add_radiobutton(label="      Elimina (ogni brano una volta sola)",
+                          variable=self.v_dups, value="elimina", command=self.set_dups)
         m.add_separator()
         item("⚙  Impostazioni Token", self.show_settings, busy_off=False)
         self._dg_item = m.index("end")
@@ -537,6 +544,18 @@ class App:
                 messagebox.showerror(APP_NAME, f"{os.path.basename(path)}\n\n{e}")
                 continue
             self.lists.append(path)
+        if self.v_dups.get() == "elimina":           # ogni brano una volta sola
+            seen = {self._dup_key(r) for r in self.rows} if append else set()
+            unique = []
+            for r in rows:
+                k = self._dup_key(r)
+                if k not in seen:
+                    seen.add(k)
+                    unique.append(r)
+            rows = unique
+            if not rows:
+                self.v_status.set("Nessun brano nuovo: erano già tutti in lista.")
+                return
         if not rows:
             return
         self.last_csv_dir = os.path.dirname(paths[-1])
@@ -1327,6 +1346,38 @@ class App:
             messagebox.showinfo(APP_NAME, "Aspetto «" + ("Windows 98" if name == "win98" else
                                 "Scuro") + "» salvato: chiudi e riapri Borderò per vederlo.")
 
+    @staticmethod
+    def _dup_key(item):
+        """Chiave per riconoscere lo stesso brano: il file, o «csv:titolo|artista»."""
+        return item if isinstance(item, str) else item.path
+
+    def _remove_rows(self, rows):
+        for r in rows:
+            self.tree.delete(str(id(r)))
+            self.rows.remove(r)
+            self._off.discard(id(r))
+        for i, r in enumerate(self.rows, 1):
+            self.tree.set(str(id(r)), "n", i)
+
+    def set_dups(self):
+        """Altro → «Doppioni tra le liste»: Tieni o Elimina. Con «Elimina» i doppioni già in
+        lista si tolgono subito (resta il primo)."""
+        self.memory.settings["doppioni"] = self.v_dups.get()
+        self.memory.save()
+        if self.busy:
+            return
+        if self.v_dups.get() == "elimina":
+            seen, dups = set(), []
+            for r in self.rows:
+                k = self._dup_key(r)
+                (dups.append(r) if k in seen else seen.add(k))
+            self._remove_rows(dups)
+            self._on_select()
+            self.v_status.set(f"Doppioni eliminati: {len(dups)}" if dups else
+                              "Doppioni: ogni brano una volta sola.")
+        else:
+            self.v_status.set("Doppioni tenuti: vale per le prossime liste che apri.")
+
     def set_name_order(self):
         """Cambiata l'impostazione «Nome dei file senza tag»: vale anche per la lista aperta."""
         self.memory.settings["nome_file"] = self.v_order.get()
@@ -1401,13 +1452,7 @@ class App:
         """Toglie i brani dalla lista (i file restano dove sono)."""
         if self.busy:
             return
-        sel = self._selected_rows()
-        for r in sel:
-            self.tree.delete(str(id(r)))
-            self.rows.remove(r)
-            self._off.discard(id(r))
-        for i, r in enumerate(self.rows, 1):
-            self.tree.set(str(id(r)), "n", i)
+        self._remove_rows(self._selected_rows())
 
     def _on_select(self):
         sel = self._selected_rows()
