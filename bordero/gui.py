@@ -564,6 +564,7 @@ class App:
             self.clear()
             self.lists = opened
         self._update_folders()
+        used = {id(r) for r in self.rows}            # brani già nella lista (letto qui, non nel thread)
 
         def job():
             self._post("progress", 0, len(rows))
@@ -576,6 +577,9 @@ class App:
                     row = known
                 else:
                     self.memory.put(row)
+                if id(row) in used:                  # lo stesso brano di nuovo (doppione
+                    row = dataclasses.replace(row)   # tenuto): una riga a sé
+                used.add(id(row))
                 if self.archive.apply(row):          # già confermato: subito verde
                     self.memory.put(row)
                 self._post("add", row)

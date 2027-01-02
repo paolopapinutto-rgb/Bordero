@@ -1285,6 +1285,7 @@ def test_piu_liste_in_una(tmp_path, monkeypatch):
         app.open_csv()
         _pump(root, lambda: not app.busy and len(app.rows) == 4)
         assert [r.title for r in app.rows] == ["Get Lucky", "Volare", "Show Me Love", "Get Lucky"]
+        assert len(app.tree.get_children()) == 4 and app.rows[0] is not app.rows[3]
         assert app.v_folders.get() == "Liste: 2 file (prima.csv, seconda.m3u8)"
         assert "4 brani letti da 2 liste" in app.v_status.get()
         monkeypatch.setattr(gui.filedialog, "askopenfilenames", lambda **k: (str(c),))
